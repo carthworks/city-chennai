@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useFrame } from '@react-three/fiber';
 import type { AudioZoneName } from '../audio/chennaiSoundscape';
 import type {
   CameraCommand,
@@ -43,6 +43,18 @@ export interface ChennaiSceneProps {
   onSelectEntity: (entity: SelectedEntity) => void;
   onZoneChange: (zone: AudioZoneName) => void;
   onFollowStop: () => void;
+  onSceneReady?: () => void;
+}
+
+function SceneReadyNotifier({ onReady }: { onReady?: () => void }) {
+  const firedRef = useRef(false);
+  useFrame(() => {
+    if (!firedRef.current) {
+      firedRef.current = true;
+      onReady?.();
+    }
+  });
+  return null;
 }
 
 export default function ChennaiScene({
@@ -65,6 +77,7 @@ export default function ChennaiScene({
   onSelectEntity,
   onZoneChange,
   onFollowStop,
+  onSceneReady,
 }: ChennaiSceneProps) {
   // Stage ambient secondary layers across 2 animation frames to avoid one long startup task
   const [extrasReady, setExtrasReady] = useState(false);
@@ -155,6 +168,7 @@ export default function ChennaiScene({
         onFollowStop={onFollowStop}
       />
       <PinProjector pinRefs={pinRefs} />
+      <SceneReadyNotifier onReady={onSceneReady} />
     </Canvas>
   );
 }

@@ -54,6 +54,44 @@ body.night {
   position: absolute;
   inset: 0;
   touch-action: none;
+  background: linear-gradient(180deg, #94ccf2 0%, #c8e3f5 48%, #dbe9f4 100%);
+}
+
+body.night .canvas-wrap {
+  background: linear-gradient(180deg, #060b1b 0%, #0f1c3b 52%, #1c3057 100%);
+}
+
+.canvas-stage {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.32s ease-out;
+}
+
+.canvas-stage.ready {
+  opacity: 1;
+}
+
+.scene-loading-chip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 5;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--border-hair);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+body.night .scene-loading-chip {
+  background: rgba(11, 23, 39, 0.9);
 }
 
 /* Projected 2D Landmark Pins */
@@ -966,23 +1004,11 @@ body.night .quick-tool-btn.active {
 }
 
 /* Welcome & How-To Slide */
-.welcome-backdrop {
-  animation: welcomeBackdropIn 0.35s ease forwards;
-}
-
-.welcome-backdrop.exiting {
-  animation: welcomeBackdropOut 0.36s ease forwards;
-}
-
 .welcome-card {
   width: min(500px, 100%);
   position: relative;
   overflow: hidden;
   animation: welcomeSlideIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.welcome-card.exiting {
-  animation: welcomeSlideOut 0.36s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
 .welcome-top-row {
@@ -1084,23 +1110,6 @@ body.night .welcome-author-links a {
   color: #38bdf8;
 }
 
-.welcome-auto-footer {
-  margin-top: 12px;
-}
-
-.welcome-footer-note {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-  text-align: center;
-  margin-bottom: 8px;
-}
-
-.welcome-footer-note strong {
-  color: var(--text-main);
-}
-
 .welcome-progress-track {
   width: 100%;
   height: 3px;
@@ -1109,33 +1118,120 @@ body.night .welcome-author-links a {
   overflow: hidden;
 }
 
-.welcome-progress-bar {
+.welcome-toast {
+  position: fixed;
+  right: max(26px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: 296px;
+  z-index: 35;
+  padding: 12px 14px 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--border-hair);
+  box-shadow: var(--shadow-soft);
+  animation: welcomeToastIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+body.night .welcome-toast {
+  background: rgba(11, 23, 39, 0.96);
+}
+
+.welcome-toast.exiting {
+  animation: welcomeToastOut 0.26s ease forwards;
+  pointer-events: none;
+}
+
+.welcome-toast-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+
+.welcome-toast-text {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  margin-bottom: 9px;
+}
+
+.welcome-toast-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.welcome-toast-guide-btn {
+  border: none;
+  background: var(--bg-pill-dark);
+  color: #faf7f0;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+body.night .welcome-toast-guide-btn {
+  color: #141926;
+}
+
+.welcome-toast-hint {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.welcome-toast-progress {
   height: 100%;
+  width: 100%;
   border-radius: 999px;
   background: var(--accent-dot);
-  transition: width 0.06s linear;
+  transform-origin: left center;
+  animation: welcomeToastProgress 6s linear forwards;
+}
+
+.welcome-toast.paused .welcome-toast-progress {
+  animation-play-state: paused;
+}
+
+@keyframes welcomeToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes welcomeToastOut {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes welcomeToastProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
 }
 
 .pill-btn.howto-pulse {
   animation: howtoPulse 1.3s ease;
-}
-
-@keyframes welcomeBackdropIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes welcomeBackdropOut {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
 }
 
 @keyframes welcomeSlideIn {
@@ -1146,17 +1242,6 @@ body.night .welcome-author-links a {
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes welcomeSlideOut {
-  from {
-    opacity: 1;
-    transform: translate(0, 0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translate(110px, -110px) scale(0.84);
   }
 }
 
@@ -1246,6 +1331,16 @@ body.night .welcome-author-links a {
     width: 31px;
     height: 31px;
     font-size: 11px;
+  }
+
+  .welcome-toast {
+    left: 12px;
+    right: 12px;
+    bottom: max(76px, calc(env(safe-area-inset-bottom) + 72px));
+    width: auto;
+    max-width: 340px;
+    margin: 0 auto;
+    padding: 10px 12px 8px;
   }
 }
 

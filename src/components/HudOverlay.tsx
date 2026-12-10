@@ -11,6 +11,7 @@ import type {
 } from '../types';
 
 interface HudOverlayProps {
+  sceneReady: boolean;
   timeOfDay: number;
   timeMode: TimeMode;
   onSetTimeOfDay: (hour: number) => void;
@@ -34,6 +35,7 @@ interface HudOverlayProps {
   selected: SelectedEntity | null;
   onClearSelected: () => void;
   onSelectLandmark: (landmark: LandmarkDef) => void;
+  onPlayTempleBell: () => void;
   followedEntityId: string | null;
   onFollowEntity: (entityId: string) => void;
   onStopFollow: () => void;
@@ -43,8 +45,27 @@ interface HudOverlayProps {
   pinRefs: React.MutableRefObject<Record<number, HTMLButtonElement | null>>;
 }
 
-const WELCOME_AUTO_MS = 7000;
-const WELCOME_EXIT_MS = 360;
+const WELCOME_SEEN_KEY = 'singara_chennai_welcome_seen';
+const WELCOME_AUTO_MS = 6000;
+const WELCOME_EXIT_MS = 260;
+
+function shouldShowWelcomeOnLoad(): boolean {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('welcome') === '1') return true;
+    return window.localStorage.getItem(WELCOME_SEEN_KEY) !== '1';
+  } catch {
+    return true;
+  }
+}
+
+function markWelcomeSeen(): void {
+  try {
+    window.localStorage.setItem(WELCOME_SEEN_KEY, '1');
+  } catch {
+    /* ignore storage failures */
+  }
+}
 
 const TIME_PRESETS = [
   { label: 'Dawn', hour: 6.0 },
@@ -80,6 +101,7 @@ function getPhaseIcon(phase: TimePhase): string {
 }
 
 export function HudOverlay({
+  sceneReady,
   timeOfDay,
   timeMode,
   onSetTimeOfDay,
@@ -103,6 +125,7 @@ export function HudOverlay({
   selected,
   onClearSelected,
   onSelectLandmark,
+  onPlayTempleBell,
   followedEntityId,
   onFollowEntity,
   onStopFollow,
@@ -113,26 +136,31 @@ export function HudOverlay({
 }: HudOverlayProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [atmosphereOpen, setAtmosphereOpen] = useState(false);
-  const [howToOpen, setHowToOpen] = useState(true);
-  const [welcomeAutoDismiss, setWelcomeAutoDismiss] = useState(true);
-  const [welcomePaused, setWelcomePaused] = useState(false);
-  const [welcomeExiting, setWelcomeExiting] = useState(false);
+  const [welcomeToastOpen, setWelcomeToastOpen] = useState(shouldShowWelcomeOnLoad);
+  const [welcomeToastPaused, setWelcomeToastPaused] = useState(false);
+  const [welcomeToastExiting, setWelcomeToastExiting] = useState(false);
+  const [howToOpen, setHowToOpen] = useState(false);
   const [howToPulse, setHowToPulse] = useState(false);
-  const [welcomeProgress, setWelcomeProgress] = useState(1);
 
   const remainingMsRef = useRef(WELCOME_AUTO_MS);
+  const timerStartRef = useRef<number | null>(null);
+  const autoTimerRef = useRef<number | null>(null);
   const exitTimerRef = useRef<number | null>(null);
   const pulseTimerRef = useRef<number | null>(null);
 
-  const dismissWelcome = useCallback(
+  const dismissToast = useCallback(
     (triggerPulse: boolean) => {
-      if (!howToOpen || welcomeExiting) return;
-      setWelcomeExiting(true);
+      markWelcomeSeen();
+      if (!welcomeToastOpen || welcomeToastExiting) return;
+      if (autoTimerRef.current) {
+        window.clearTimeout(autoTimerRef.current);
+        autoTimerRef.current = null;
+      }
+      setWelcomeToastExiting(true);
       if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
       exitTimerRef.current = window.setTimeout(() => {
-        setHowToOpen(false);
-        setWelcomeExiting(false);
-        setWelcomeAutoDismiss(false);
+        setWelcomeToastOpen(false);
+        setWelcomeToastExiting(false);
         if (triggerPulse) {
           setHowToPulse(true);
           if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
@@ -142,55 +170,73 @@ export function HudOverlay({
         }
       }, WELCOME_EXIT_MS);
     },
-    [howToOpen, welcomeExiting]
+    [welcomeToastOpen, welcomeToastExiting]
   );
 
   const openHowTo = useCallback(() => {
+    markWelcomeSeen();
+    if (autoTimerRef.current) {
+      window.clearTimeout(autoTimerRef.current);
+      autoTimerRef.current = null;
+    }
     if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
+    setWelcomeToastOpen(false);
+    setWelcomeToastExiting(false);
+    setWelcomeToastPaused(false);
     setDropdownOpen(false);
     setAtmosphereOpen(false);
-    setWelcomeAutoDismiss(false);
-    setWelcomeExiting(false);
-    setWelcomePaused(false);
     setHowToPulse(false);
     setHowToOpen(true);
   }, []);
 
-  // Auto-dismiss startup welcome slide unless hovered
+  const toastTimerPaused = welcomeToastPaused || !sceneReady;
+
+  // Auto-dismiss compact first-visit corner toast using a pauseable single timer
   useEffect(() => {
-    if (!howToOpen || !welcomeAutoDismiss || welcomeExiting || welcomePaused) {
+    if (!welcomeToastOpen || welcomeToastExiting || toastTimerPaused) {
       return;
     }
-    let last = performance.now();
-    const id = window.setInterval(() => {
-      const now = performance.now();
-      const dt = now - last;
-      last = now;
-      remainingMsRef.current = Math.max(0, remainingMsRef.current - dt);
-      setWelcomeProgress(remainingMsRef.current / WELCOME_AUTO_MS);
-      if (remainingMsRef.current <= 0) {
-        window.clearInterval(id);
-        dismissWelcome(true);
-      }
-    }, 50);
-    return () => window.clearInterval(id);
-  }, [howToOpen, welcomeAutoDismiss, welcomeExiting, welcomePaused, dismissWelcome]);
+    timerStartRef.current = performance.now();
+    autoTimerRef.current = window.setTimeout(() => {
+      autoTimerRef.current = null;
+      dismissToast(true);
+    }, remainingMsRef.current);
 
-  // Close Welcome / How-To slide on Escape
+    return () => {
+      if (autoTimerRef.current) {
+        window.clearTimeout(autoTimerRef.current);
+        autoTimerRef.current = null;
+      }
+      if (timerStartRef.current !== null) {
+        remainingMsRef.current = Math.max(
+          0,
+          remainingMsRef.current - (performance.now() - timerStartRef.current)
+        );
+        timerStartRef.current = null;
+      }
+    };
+  }, [welcomeToastOpen, welcomeToastExiting, toastTimerPaused, dismissToast]);
+
+  // Close How-To modal or welcome toast on Escape
   useEffect(() => {
-    if (!howToOpen) return;
+    if (!howToOpen && !welcomeToastOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
-        dismissWelcome(welcomeAutoDismiss);
+        if (howToOpen) {
+          setHowToOpen(false);
+        } else if (welcomeToastOpen) {
+          dismissToast(false);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [howToOpen, welcomeAutoDismiss, dismissWelcome]);
+  }, [howToOpen, welcomeToastOpen, dismissToast]);
 
   // Cleanup timers on unmount
   useEffect(() => {
     return () => {
+      if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
       if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
       if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
     };
@@ -497,6 +543,16 @@ export function HudOverlay({
                   >
                     Fly To
                   </button>
+                  {selected.landmark.id === 1 && (
+                    <button
+                      type="button"
+                      className="inspector-btn"
+                      onClick={onPlayTempleBell}
+                      title="Play Kovil Bell Aradhana"
+                    >
+                      🔔 Aradhana
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="inspector-btn"
@@ -753,34 +809,65 @@ export function HudOverlay({
         </button>
       </div>
 
-      {/* Startup Welcome & "How to" Slide */}
+      {/* Compact First-Visit Corner Toast (Non-Blocking, Non-Blurred) */}
+      {welcomeToastOpen && (
+        <aside
+          className={`welcome-toast${welcomeToastExiting ? ' exiting' : ''}${
+            toastTimerPaused ? ' paused' : ''
+          }`}
+          aria-label="Quick start guide"
+          onMouseEnter={() => setWelcomeToastPaused(true)}
+          onMouseLeave={() => setWelcomeToastPaused(false)}
+          onTouchStart={() => setWelcomeToastPaused(true)}
+        >
+          <div className="welcome-toast-top">
+            <span className="welcome-kicker">SINGARA CHENNAI · 3D</span>
+            <button
+              type="button"
+              className="inspector-close"
+              onClick={() => dismissToast(false)}
+              aria-label="Dismiss quick tip"
+            >
+              ×
+            </button>
+          </div>
+          <p className="welcome-toast-text">
+            Drag to orbit, tap 15 landmarks or vehicles to ride along (
+            <span className="kbd">F</span>).
+          </p>
+          <div className="welcome-toast-actions">
+            <button
+              type="button"
+              className="welcome-toast-guide-btn"
+              onClick={openHowTo}
+            >
+              Full Guide
+            </button>
+            <span className="welcome-toast-hint">Reopen anytime in How to</span>
+          </div>
+          <div className="welcome-progress-track">
+            <div className="welcome-toast-progress" />
+          </div>
+        </aside>
+      )}
+
+      {/* On-Demand "How to" Guide Modal */}
       {howToOpen && (
         <div
-          className={`modal-backdrop welcome-backdrop${
-            welcomeExiting ? ' exiting' : ''
-          }`}
-          onClick={() => dismissWelcome(welcomeAutoDismiss)}
+          className="modal-backdrop"
+          onClick={() => setHowToOpen(false)}
         >
           <div
-            className={`modal-card welcome-card${
-              welcomeExiting ? ' exiting' : ''
-            }`}
+            className="modal-card welcome-card"
             onClick={(e) => e.stopPropagation()}
-            onMouseEnter={() => setWelcomePaused(true)}
-            onMouseLeave={() => setWelcomePaused(false)}
-            onTouchStart={() => setWelcomePaused(true)}
           >
             <div className="welcome-top-row">
-              <span className="welcome-kicker">
-                {welcomeAutoDismiss
-                  ? 'WELCOME · SINGARA CHENNAI'
-                  : 'HOW TO EXPLORE'}
-              </span>
+              <span className="welcome-kicker">HOW TO EXPLORE</span>
               <button
                 type="button"
                 className="inspector-close"
-                onClick={() => dismissWelcome(welcomeAutoDismiss)}
-                aria-label="Close welcome guide"
+                onClick={() => setHowToOpen(false)}
+                aria-label="Close how-to guide"
               >
                 ×
               </button>
@@ -869,11 +956,9 @@ export function HudOverlay({
               type="button"
               className="inspector-btn primary"
               style={{ width: '100%' }}
-              onClick={() => dismissWelcome(welcomeAutoDismiss)}
+              onClick={() => setHowToOpen(false)}
             >
-              {welcomeAutoDismiss
-                ? 'Start Exploring'
-                : 'Explore Singara Chennai'}
+              Explore Singara Chennai
             </button>
 
             <div className="welcome-author-row">
@@ -890,21 +975,6 @@ export function HudOverlay({
                 <a href="tel:9486772206">9486772206</a>
               </span>
             </div>
-
-            {welcomeAutoDismiss && (
-              <div className="welcome-auto-footer">
-                <div className="welcome-footer-note">
-                  Hides automatically — reopen anytime from{' '}
-                  <strong>How to</strong>.
-                </div>
-                <div className="welcome-progress-track">
-                  <div
-                    className="welcome-progress-bar"
-                    style={{ width: `${Math.round(welcomeProgress * 100)}%` }}
-                  />
-                </div>
-              </div>
-            )}
           </div>
         </div>
       )}

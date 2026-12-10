@@ -300,6 +300,104 @@ function createTempleWallTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createTempleGopuramTextures(): {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+} {
+  const w = 256;
+  const h = 128;
+
+  const diffCanvas = document.createElement('canvas');
+  diffCanvas.width = w;
+  diffCanvas.height = h;
+  const dctx = diffCanvas.getContext('2d')!;
+
+  const emCanvas = document.createElement('canvas');
+  emCanvas.width = w;
+  emCanvas.height = h;
+  const ectx = emCanvas.getContext('2d')!;
+
+  // Warm sandstone stucco base
+  dctx.fillStyle = '#efe6d5';
+  dctx.fillRect(0, 0, w, h);
+
+  ectx.fillStyle = '#000000';
+  ectx.fillRect(0, 0, w, h);
+
+  // Stepped horizontal cornice bands (kapota)
+  dctx.fillStyle = '#faf6ec';
+  dctx.fillRect(0, 0, w, 12);
+  dctx.fillRect(0, h - 14, w, 14);
+  dctx.fillStyle = '#d4c5aa';
+  dctx.fillRect(0, 12, w, 5);
+  dctx.fillRect(0, h - 18, w, 4);
+
+  // Subtle warm golden uplight along lower cornice & niche recesses
+  ectx.fillStyle = '#ffd17a';
+  ectx.fillRect(0, h - 16, w, 10);
+
+  // Alternating colorful Dravidian stucco shrine niches (kutas & salas)
+  const shrineColors = ['#c94f38', '#e5a93c', '#3d9b94', '#d97762', '#3c8c5c'];
+  const cols = 8;
+  const cellW = w / cols;
+  for (let i = 0; i < cols; i++) {
+    const x = i * cellW;
+    const hue = shrineColors[i % shrineColors.length];
+
+    // Sandstone pilaster frame between niches
+    dctx.fillStyle = '#e7dac2';
+    dctx.fillRect(x, 18, 4, h - 36);
+    dctx.fillRect(x + cellW - 4, 18, 4, h - 36);
+
+    // Sculpted niche body
+    const nx = x + 5;
+    const nw = cellW - 10;
+    dctx.fillStyle = hue;
+    dctx.fillRect(nx, 24, nw, h - 44);
+
+    // Kudu horseshoe arch & dark doorway shadow
+    dctx.fillStyle = '#2d231c';
+    dctx.fillRect(nx + 4, 46, nw - 8, h - 72);
+    dctx.beginPath();
+    dctx.arc(x + cellW * 0.5, 46, (nw - 8) * 0.5, Math.PI, 0);
+    dctx.fill();
+
+    // Small golden kalasam highlight & stucco crown above each shrine
+    dctx.fillStyle = '#f2cc63';
+    dctx.fillRect(x + cellW * 0.5 - 3, 18, 6, 7);
+    dctx.fillRect(nx + 2, 22, nw - 4, 3);
+
+    // Warm night arch glow
+    ectx.fillStyle = '#ffb85c';
+    ectx.fillRect(nx + 5, 50, nw - 10, h - 78);
+  }
+
+  const map = new THREE.CanvasTexture(diffCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
+
+  const emissiveMap = new THREE.CanvasTexture(emCanvas);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.wrapS = THREE.RepeatWrapping;
+  emissiveMap.wrapT = THREE.ClampToEdgeWrapping;
+
+  return { map, emissiveMap };
+}
+
+function makeTempleGopuramMat(): THREE.MeshStandardMaterial {
+  const { map, emissiveMap } = createTempleGopuramTextures();
+  const mat = new THREE.MeshStandardMaterial({
+    map,
+    emissiveMap,
+    emissive: new THREE.Color('#ffcf7a'),
+    emissiveIntensity: 0,
+    roughness: 0.78,
+    metalness: 0.04,
+  });
+  return nightMaterials.register(mat, 0, 0.72, undefined, 0.15);
+}
+
 function makeToneMat(
   hex: number,
   withWindows: boolean,
@@ -377,6 +475,7 @@ export const BUILDING_MATERIALS = {
     map: createTempleWallTexture(),
     roughness: 0.82,
   }),
+  templeGopuramTier: makeTempleGopuramMat(),
   ribbonBlueGlass: makeRibbonGlassMat(),
 
   creamWin: makeToneMat(PALETTE.cream, true, 4, 5, '#ffd782'),

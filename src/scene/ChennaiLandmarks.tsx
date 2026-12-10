@@ -365,43 +365,122 @@ export function ChennaiLandmarks({
       });
     };
 
-    // 1. Kapaleeshwarar Temple [17.2, 0, 8.0]
+    // 1. Kapaleeshwarar Temple [17.2, 0, 8.0] (Realistic 7-tier Dravidian temple, cross-free Kodimaram & stepped Teppakulam)
+    // Courtyard plinth
     addLocalSolid(1, 17.2, 8.0, [0, 0.11, 0], [10.0, 0.22, 9.6], 0xeee8da);
-    addLocalSolid(1, 17.2, 8.0, [-2.8, 1.02, 0], [2.8, 1.6, 3.4], 0xf5eee0);
-    addLocalSolid(1, 17.2, 8.0, [-4.12, 0.72, 0], [0.25, 1.1, 1.15], PALETTE.templeGold);
-    addLocalSolid(1, 17.2, 8.0, [-2.8, 1.84, 0], [2.95, 0.14, 3.55], 0xfaf6ec);
-    addLocalSolid(1, 17.2, 8.0, [-2.8, 2.48, 0], [2.35, 1.35, 2.8], PALETTE.templePink);
-    addLocalSolid(1, 17.2, 8.0, [-2.8, 3.16, 0], [2.48, 0.12, 2.94], 0xfaf6ec);
-    addLocalSolid(1, 17.2, 8.0, [-2.8, 3.74, 0], [1.85, 1.2, 2.25], 0xedd074);
-    addLocalSolid(1, 17.2, 8.0, [-2.8, 4.35, 0], [1.96, 0.1, 2.38], 0xfaf6ec);
-    addLocalSolid(1, 17.2, 8.0, [-2.8, 4.86, 0], [1.38, 1.05, 1.7], PALETTE.templeTeal);
-    addLocalSolid(1, 17.2, 8.0, [-2.8, 5.4, 0], [1.48, 0.1, 1.8], 0xfaf6ec);
-    addLocalSolid(1, 17.2, 8.0, [-2.8, 5.78, 0], [0.92, 0.8, 1.15], PALETTE.terracotta);
-    addLocalSolid(1, 17.2, 8.0, [-1.08, 0.38, 0.4], [0.48, 0.36, 0.48], 0xe6decb);
-    addLocalSolid(1, 17.2, 8.0, [-1.08, 2.52, 0.4], [0.06, 0.08, 0.48], 0xf5cc60);
-    addLocalSolid(1, 17.2, 8.0, [-0.68, 0.44, 0.4], [0.56, 0.45, 0.56], 0xf7f5ef);
-    addLocalSolid(1, 17.2, 8.0, [-0.2, 0.82, -2.1], [1.6, 1.2, 2.0], 0xf4efe4);
-    addLocalSolid(1, 17.2, 8.0, [-0.2, 1.85, -2.1], [1.25, 0.9, 1.55], 0xedd074);
-    addLocalSolid(1, 17.2, 8.0, [-0.2, 2.65, -2.1], [0.9, 0.7, 1.1], PALETTE.templePink);
-    addLocalSolid(1, 17.2, 8.0, [0.15, 0.95, 0.4], [2.5, 1.45, 3.0], 0xf7f4ec);
-    addLocalSolid(1, 17.2, 8.0, [3.05, 0.22, 0], [3.36, 0.24, 4.46], 0xd6cdb8);
-    addLocalSolid(1, 17.2, 8.0, [3.05, 0.28, 0], [3.04, 0.28, 4.14], 0xe6dfd0);
-    addLocalSolid(1, 17.2, 8.0, [3.05, 0.72, 0], [0.78, 0.65, 0.78], 0xf7f5ef);
 
-    cyls.push({ landmarkId: 1, pos: [17.2 - 1.08, 1.62, 8.0 + 0.4], radius: 0.065, height: 2.25, color: PALETTE.templeGold });
-    [-1.12, 1.42].forEach((px) =>
-      [-0.85, 0.4, 1.65].forEach((pz) =>
-        cyls.push({ landmarkId: 1, pos: [17.2 + px, 0.92, 8.0 + pz], radius: 0.07, height: 1.38, color: 0xf5f0e2 })
+    // Raja Gopuram Adhishthana base, stepped West portal stairs, dark doorway & golden frame
+    addLocalSolid(1, 17.2, 8.0, [-2.95, 0.92, 0], [2.9, 1.62, 3.6], 0xeae1cf);
+    addLocalSolid(1, 17.2, 8.0, [-4.45, 0.24, 0], [0.35, 0.26, 1.45], 0xdcd2be);
+    addLocalSolid(1, 17.2, 8.0, [-4.65, 0.16, 0], [0.25, 0.12, 1.55], 0xdcd2be);
+    addLocalSolid(1, 17.2, 8.0, [-4.38, 0.72, 0], [0.2, 1.15, 1.15], 0x2a231e);
+    addLocalSolid(1, 17.2, 8.0, [-4.42, 1.32, 0], [0.16, 0.12, 1.35], PALETTE.templeGold);
+    addLocalSolid(1, 17.2, 8.0, [-4.42, 0.74, -0.62], [0.14, 1.05, 0.12], PALETTE.templeGold);
+    addLocalSolid(1, 17.2, 8.0, [-4.42, 0.74, 0.62], [0.14, 1.05, 0.12], PALETTE.templeGold);
+    addLocalSolid(1, 17.2, 8.0, [-1.52, 0.72, 0], [0.18, 1.1, 1.1], 0x2a231e);
+    lSpheres.push(
+      { pos: [17.2 - 4.46, 1.05, 8.0 - 0.78], radius: 0.06 },
+      { pos: [17.2 - 4.46, 1.05, 8.0 + 0.78], radius: 0.06 }
+    );
+
+    // Projecting horizontal kapota cornice ledges & corner kuta reliefs across 7 Raja Gopuram tiers
+    [
+      [1.76, 3.02, 0.1, 3.72],
+      [2.54, 2.74, 0.09, 3.34],
+      [3.26, 2.46, 0.09, 3.0],
+      [3.92, 2.2, 0.08, 2.68],
+      [4.52, 1.94, 0.08, 2.36],
+      [5.06, 1.68, 0.07, 2.04],
+      [5.56, 1.4, 0.07, 1.74],
+      [6.08, 1.12, 0.08, 1.48],
+    ].forEach(([cy, cw, ch, cd]) => {
+      addLocalSolid(1, 17.2, 8.0, [-2.95, cy, 0], [cw, ch, cd], 0xfaf6ec);
+    });
+
+    // Cross-free Kodimaram lotus pedestal, Bali Peetam, Nandi Mandapam plinth & Prakaram stone wall copings
+    addLocalSolid(1, 17.2, 8.0, [-1.25, 0.34, 0.4], [0.52, 0.34, 0.52], 0xe2d9c5);
+    addLocalSolid(1, 17.2, 8.0, [-1.25, 0.56, 0.4], [0.34, 0.16, 0.34], PALETTE.templeGold);
+    addLocalSolid(1, 17.2, 8.0, [-0.86, 0.34, 0.4], [0.32, 0.32, 0.32], 0xe6decb);
+    addLocalSolid(1, 17.2, 8.0, [-0.86, 0.53, 0.4], [0.22, 0.06, 0.22], 0xd9cfba);
+    addLocalSolid(1, 17.2, 8.0, [-0.42, 0.28, 0.4], [0.68, 0.14, 0.68], 0xe6dfd0);
+    addLocalSolid(1, 17.2, 8.0, [-0.42, 0.94, 0.4], [0.76, 0.14, 0.76], PALETTE.terracotta);
+    addLocalSolid(1, 17.2, 8.0, [-0.42, 1.05, 0.4], [0.52, 0.12, 0.52], PALETTE.templeGold);
+    // Prakaram compound wall white stone coping caps
+    addLocalSolid(1, 17.2, 8.0, [0, 1.07, -4.5], [9.88, 0.08, 0.4], 0xfaf6ec);
+    addLocalSolid(1, 17.2, 8.0, [0, 1.07, 4.5], [9.88, 0.08, 0.4], 0xfaf6ec);
+    addLocalSolid(1, 17.2, 8.0, [-4.74, 1.07, 0], [0.4, 0.08, 9.08], 0xfaf6ec);
+    addLocalSolid(1, 17.2, 8.0, [4.74, 1.07, -3.1], [0.4, 0.08, 2.86], 0xfaf6ec);
+    addLocalSolid(1, 17.2, 8.0, [4.74, 1.07, 3.1], [0.4, 0.08, 2.86], 0xfaf6ec);
+
+    // Main Garbhagriha Sanctum, Pillared Mandapam & stepped Golden Vimana tiers
+    addLocalSolid(1, 17.2, 8.0, [0.55, 0.88, 0.4], [2.55, 1.32, 2.95], 0xf4eee0);
+    addLocalSolid(1, 17.2, 8.0, [0.55, 1.56, 0.4], [2.72, 0.1, 3.12], 0xfaf6ec);
+    addLocalSolid(1, 17.2, 8.0, [0.55, 1.82, 0.4], [1.92, 0.44, 2.05], PALETTE.templeGold);
+    addLocalSolid(1, 17.2, 8.0, [0.55, 2.06, 0.4], [2.02, 0.08, 2.15], 0xfaf6ec);
+    addLocalSolid(1, 17.2, 8.0, [0.55, 2.26, 0.4], [1.36, 0.34, 1.46], PALETTE.terracotta);
+    addLocalSolid(1, 17.2, 8.0, [0.55, 2.45, 0.4], [1.44, 0.07, 1.54], 0xfaf6ec);
+    addLocalSolid(1, 17.2, 8.0, [-0.72, 0.68, 0.4], [0.16, 0.92, 0.82], 0x2c221b);
+    lSpheres.push({ pos: [17.2 - 0.72, 0.78, 8.0 + 0.4], radius: 0.075 });
+
+    // Karpagambal Amman North Shrine + Cornices
+    addLocalSolid(1, 17.2, 8.0, [-0.25, 0.72, -2.25], [1.68, 1.0, 2.1], 0xf4efe4);
+    addLocalSolid(1, 17.2, 8.0, [-1.08, 0.58, -2.25], [0.14, 0.72, 0.64], 0x2c221b);
+    addLocalSolid(1, 17.2, 8.0, [-0.25, 1.24, -2.25], [1.8, 0.09, 2.22], 0xfaf6ec);
+    addLocalSolid(1, 17.2, 8.0, [-0.25, 1.78, -2.25], [1.48, 0.08, 1.8], 0xfaf6ec);
+    addLocalSolid(1, 17.2, 8.0, [-0.25, 2.28, -2.25], [1.18, 0.07, 1.42], 0xfaf6ec);
+    addLocalSolid(1, 17.2, 8.0, [-0.25, 2.74, -2.25], [0.9, 0.07, 1.08], 0xfaf6ec);
+    lSpheres.push({ pos: [17.2 - 1.1, 0.65, 8.0 - 2.25], radius: 0.06 });
+
+    // Sacred Teppakulam Tank 3-tier descending granite ghats & Neerazhi Mandapam base
+    addLocalSolid(1, 17.2, 8.0, [3.12, 0.18, 0], [3.38, 0.16, 4.52], 0xd6cdb8);
+    addLocalSolid(1, 17.2, 8.0, [3.12, 0.27, 0], [3.12, 0.16, 4.24], 0xe2dac8);
+    addLocalSolid(1, 17.2, 8.0, [3.12, 0.35, 0], [2.82, 0.14, 3.94], 0xebe4d4);
+    addLocalSolid(1, 17.2, 8.0, [3.12, 0.44, 0], [0.88, 0.24, 0.88], 0xece5d6);
+    addLocalSolid(1, 17.2, 8.0, [3.12, 0.94, 0], [0.92, 0.12, 0.92], PALETTE.terracotta);
+
+    // Kodimaram mast + 3 brass rings + Nandi Mandapam pillars + Sanctum Mandapam pillars + Teppakulam pillars & Deepa Stambhams
+    cyls.push(
+      { landmarkId: 1, pos: [17.2 - 1.25, 1.56, 8.0 + 0.4], radius: 0.058, height: 2.15, color: PALETTE.templeGold },
+      { landmarkId: 1, pos: [17.2 - 1.25, 1.2, 8.0 + 0.4], radius: 0.082, height: 0.035, color: 0xf5cc60 },
+      { landmarkId: 1, pos: [17.2 - 1.25, 1.75, 8.0 + 0.4], radius: 0.082, height: 0.035, color: 0xf5cc60 },
+      { landmarkId: 1, pos: [17.2 - 1.25, 2.3, 8.0 + 0.4], radius: 0.082, height: 0.035, color: 0xf5cc60 },
+      { landmarkId: 1, pos: [17.2 + 0.55, 2.54, 8.0 + 0.4], radius: 0.48, height: 0.28, color: 0xfaf6ec }
+    );
+    // Nandi Mandapam 4 pillars
+    [
+      [-0.68, 0.14],
+      [-0.16, 0.14],
+      [-0.68, 0.66],
+      [-0.16, 0.66],
+    ].forEach(([nx, nz]) =>
+      cyls.push({ landmarkId: 1, pos: [17.2 + nx, 0.61, 8.0 + nz], radius: 0.045, height: 0.54, color: 0xf2ecdc })
+    );
+    // Sanctum Mandapam outer verandah columns
+    [-0.85, 1.95].forEach((px) =>
+      [-0.95, 0.4, 1.75].forEach((pz) =>
+        cyls.push({ landmarkId: 1, pos: [17.2 + px, 0.88, 8.0 + pz], radius: 0.068, height: 1.32, color: 0xf5f0e2 })
       )
     );
+    // Neerazhi Mandapam columns in tank
     [
-      [1.52, -2.0],
-      [4.58, -2.0],
-      [1.52, 2.0],
-      [4.58, 2.0],
+      [2.82, -0.3],
+      [3.42, -0.3],
+      [2.82, 0.3],
+      [3.42, 0.3],
+    ].forEach(([px, pz]) =>
+      cyls.push({ landmarkId: 1, pos: [17.2 + px, 0.7, 8.0 + pz], radius: 0.045, height: 0.44, color: 0xf7f5ef })
+    );
+    // Teppakulam corner Deepa Stambham lamp pillars & Eastern Gate Vilakku lamps
+    [
+      [1.56, -2.02],
+      [4.68, -2.02],
+      [1.56, 2.02],
+      [4.68, 2.02],
+      [4.88, -1.55],
+      [4.88, 1.55],
     ].forEach(([dx, dz]) => {
-      cyls.push({ landmarkId: 1, pos: [17.2 + dx, 0.56, 8.0 + dz], radius: 0.068, height: 0.36, color: 0xd6cdb8 });
-      lSpheres.push({ pos: [17.2 + dx, 0.8, 8.0 + dz], radius: 0.075 });
+      cyls.push({ landmarkId: 1, pos: [17.2 + dx, 0.56, 8.0 + dz], radius: 0.065, height: 0.42, color: 0xd6cdb8 });
+      lSpheres.push({ pos: [17.2 + dx, 0.82, 8.0 + dz], radius: 0.075 });
     });
 
     // 2. Marina Beach umbrella poles [28.5, 0, 7.5]
@@ -1029,8 +1108,9 @@ export function ChennaiLandmarks({
 
   return (
     <group>
-      {/* 1. KAPALEESHWARAR TEMPLE (Hero striped walls, barrel crest & cones; boxes/pillars batched) */}
+      {/* 1. KAPALEESHWARAR TEMPLE (Authentic 7-tier Sculpted Dravidian Raja Gopuram, Cross-Free Kodimaram, Golden Vimana & Teppakulam) */}
       <group position={[17.2, 0, 8.0]} {...makeHandlers(1)}>
+        {/* Red-and-white vertical striped Prakaram compound walls */}
         <InkBox
           args={[9.8, 0.92, 0.32]}
           position={[0, 0.58, -4.5]}
@@ -1056,52 +1136,132 @@ export function ChennaiLandmarks({
           position={[4.74, 0.58, 3.1]}
           material={BUILDING_MATERIALS.templeStripeWall}
         />
+        {/* Prakaram corner Kalasam urn spires */}
         {[
           [-4.74, -4.5],
           [-4.74, 4.5],
           [4.74, -4.5],
           [4.74, 4.5],
         ].map(([cx, cz], idx) => (
-          <InkCone
-            key={`tc_${idx}`}
-            args={[0.36, 0.44, 4]}
-            position={[cx, 1.24, cz]}
-            rotation={[0, Math.PI / 4, 0]}
-            color={PALETTE.templeGold}
+          <group key={`tc_${idx}`} position={[cx, 1.16, cz]}>
+            <mesh>
+              <sphereGeometry args={[0.14, 10, 8]} />
+              <meshStandardMaterial color={PALETTE.templeGold} roughness={0.35} metalness={0.35} />
+            </mesh>
+            <InkCone args={[0.14, 0.34, 10]} position={[0, 0.24, 0]} color={PALETTE.templeGold} />
+          </group>
+        ))}
+
+        {/* 7-Tier Polychrome Sculpted Raja Gopuram */}
+        {[
+          [2.15, 2.65, 0.78, 3.25],
+          [2.90, 2.38, 0.72, 2.92],
+          [3.59, 2.12, 0.66, 2.60],
+          [4.22, 1.86, 0.60, 2.28],
+          [4.79, 1.60, 0.54, 1.98],
+          [5.31, 1.32, 0.50, 1.68],
+          [5.82, 1.02, 0.52, 1.38],
+        ].map(([ty, tw, th, td], idx) => (
+          <InkBox
+            key={`rg_tier_${idx}`}
+            args={[tw, th, td]}
+            position={[-2.95, ty, 0]}
+            material={BUILDING_MATERIALS.templeGopuramTier}
           />
         ))}
+        {/* Barrel-vaulted Sala Shikhara roof with Kirtimukha end medallions & 7 Golden Kalasams */}
         <InkCylinder
-          args={[0.42, 0.48, 1.1, 16]}
-          position={[-2.8, 6.45, 0]}
+          args={[0.42, 0.48, 1.38, 16]}
+          position={[-2.95, 6.32, 0]}
           rotation={[Math.PI / 2, 0, 0]}
           color={PALETTE.templeGold}
         />
-        {[-0.42, -0.21, 0, 0.21, 0.42].map((kz) => (
+        {[-0.71, 0.71].map((ez) => (
+          <mesh key={`kirti_${ez}`} position={[-2.95, 6.32, ez]}>
+            <cylinderGeometry args={[0.42, 0.42, 0.05, 16]} />
+            <meshStandardMaterial color={0xd9583c} roughness={0.6} />
+          </mesh>
+        ))}
+        {[-0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54].map((kz) => (
+          <group key={kz} position={[-2.95, 6.82, kz]}>
+            <mesh>
+              <sphereGeometry args={[0.055, 8, 8]} />
+              <meshStandardMaterial color={0xf5cc60} roughness={0.28} metalness={0.45} />
+            </mesh>
+            <InkCone args={[0.065, 0.28, 10]} position={[0, 0.14, 0]} color={0xf5cc60} />
+          </group>
+        ))}
+
+        {/* Cross-Free Kodimaram Finial: Golden Kalasam Urn & One-Sided Saffron Temple Flag */}
+        <group position={[-1.25, 2.66, 0.4]}>
+          <mesh>
+            <sphereGeometry args={[0.068, 10, 8]} />
+            <meshStandardMaterial color={0xf5cc60} roughness={0.25} metalness={0.5} />
+          </mesh>
+          <InkCone args={[0.075, 0.24, 12]} position={[0, 0.16, 0]} color={0xf5cc60} />
+          <mesh position={[0.18, -0.22, 0]} rotation={[0, 0, -Math.PI / 2]}>
+            <coneGeometry args={[0.11, 0.32, 4]} />
+            <meshStandardMaterial color={0xe05324} roughness={0.7} />
+          </mesh>
+        </group>
+
+        {/* Stylized Stone Nandi & Mandapam Dome Facing East Sanctum */}
+        <mesh position={[-0.42, 0.45, 0.4]}>
+          <boxGeometry args={[0.26, 0.16, 0.14]} />
+          <meshStandardMaterial color={0x5c5850} roughness={0.85} />
+        </mesh>
+        <mesh position={[-0.26, 0.55, 0.4]}>
+          <sphereGeometry args={[0.08, 8, 8]} />
+          <meshStandardMaterial color={0x5c5850} roughness={0.85} />
+        </mesh>
+        <InkCone args={[0.26, 0.28, 12]} position={[-0.42, 1.24, 0.4]} color={PALETTE.templeGold} />
+
+        {/* Main Garbhagriha Sanctum Rounded Golden Dravidian Stupi Dome & Kalasam */}
+        <mesh position={[0.55, 2.68, 0.4]} castShadow>
+          <sphereGeometry args={[0.62, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.52]} />
+          <meshStandardMaterial color={PALETTE.templeGold} roughness={0.32} metalness={0.38} />
+        </mesh>
+        <InkCone args={[0.14, 0.46, 12]} position={[0.55, 3.42, 0.4]} color={0xf5cc60} />
+
+        {/* Karpagambal Amman North Shrine 3-tier Chinna Gopuram & 5 Kalasams */}
+        {[
+          [1.52, 1.38, 0.46, 1.72],
+          [2.04, 1.10, 0.42, 1.36],
+          [2.51, 0.84, 0.38, 1.04],
+        ].map(([cy, cw, ch, cd], idx) => (
+          <InkBox
+            key={`cg_tier_${idx}`}
+            args={[cw, ch, cd]}
+            position={[-0.25, cy, -2.25]}
+            material={BUILDING_MATERIALS.templeGopuramTier}
+          />
+        ))}
+        <InkCylinder
+          args={[0.24, 0.28, 0.96, 14]}
+          position={[-0.25, 2.94, -2.25]}
+          rotation={[Math.PI / 2, 0, 0]}
+          color={PALETTE.templeGold}
+        />
+        {[-0.36, -0.18, 0, 0.18, 0.36].map((kz) => (
           <InkCone
-            key={kz}
-            args={[0.085, 0.36, 12]}
-            position={[-2.8, 6.96, kz]}
+            key={`ck_${kz}`}
+            args={[0.05, 0.2, 10]}
+            position={[-0.25, 3.24, -2.25 + kz]}
             color={0xf5cc60}
           />
         ))}
-        <InkCone args={[0.4, 0.36, 4]} position={[-0.68, 0.86, 0.4]} rotation={[0, Math.PI / 4, 0]} color={PALETTE.terracotta} />
-        <InkCone args={[0.4, 0.55, 12]} position={[-0.2, 3.25, -2.1]} color={PALETTE.templeGold} />
-        <InkCone
-          args={[1.05, 1.15, 4]}
-          position={[0.15, 2.25, 0.4]}
-          rotation={[0, Math.PI / 4, 0]}
-          color={PALETTE.templeGold}
-        />
-        <mesh position={[3.05, 0.43, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[2.55, 3.65]} />
-          <meshStandardMaterial color={0x42b9c9} roughness={0.22} />
+
+        {/* Sacred Teppakulam Water, Lotus Blossoms & Central Neerazhi Mandapam Dome */}
+        <mesh position={[3.12, 0.43, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[2.48, 3.6]} />
+          <meshStandardMaterial color={0x3db5c6} roughness={0.22} />
         </mesh>
         {[
-          [2.35, -1.05],
-          [3.7, -0.82],
-          [2.25, 0.95],
-          [3.68, 1.18],
-          [2.48, 0.1],
+          [2.38, -1.05],
+          [3.78, -0.82],
+          [2.3, 0.95],
+          [3.76, 1.18],
+          [2.48, 0.12],
         ].map(([lx, lz], idx) => (
           <group key={`tl_${idx}`} position={[lx, 0.44, lz]}>
             <mesh rotation={[-Math.PI / 2, 0, 0]}>
@@ -1114,12 +1274,11 @@ export function ChennaiLandmarks({
             </mesh>
           </group>
         ))}
-        <InkCone
-          args={[0.58, 0.55, 4]}
-          position={[3.05, 1.3, 0]}
-          rotation={[0, Math.PI / 4, 0]}
-          color={PALETTE.templeGold}
-        />
+        <mesh position={[3.12, 1.0, 0]} castShadow>
+          <sphereGeometry args={[0.42, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.52]} />
+          <meshStandardMaterial color={PALETTE.templeGold} roughness={0.35} metalness={0.35} />
+        </mesh>
+        <InkCone args={[0.09, 0.34, 10]} position={[3.12, 1.48, 0]} color={0xf5cc60} />
       </group>
 
       {/* 2. MARINA BEACH & LIGHTHOUSE (East Coast; umbrella poles batched) */}

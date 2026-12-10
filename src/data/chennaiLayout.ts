@@ -54,12 +54,12 @@ export const CHENNAI_LANDMARKS: LandmarkDef[] = [
     neighborhood: 'Mylapore · East',
     category: 'cultural',
     description:
-      '7th-century Dravidian temple in coastal Mylapore with a stepped pastel gopuram, pillared courtyard, and sacred Teppakulam tank.',
+      '7th-century Dravidian temple in coastal Mylapore with a sculpted 7-tier Raja Gopuram, golden Kodimaram, pillared mandapam, and sacred Teppakulam tank.',
     googleMapsUrl:
       'https://www.google.com/maps/search/?api=1&query=Kapaleeshwarar+Temple,+Mylapore,+Chennai',
     anchor: [17.2, 9.2, 8.0],
     focusTarget: [17.2, 2.2, 8.0],
-    cameraPos: [30, 17, 24],
+    cameraPos: [25.5, 13.0, 19.0],
   },
   {
     id: 2,

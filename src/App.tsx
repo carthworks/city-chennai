@@ -11,7 +11,7 @@ import type {
   TimeMode,
 } from './types';
 import { getChennaiIstHours } from './utils/time';
-import type { AudioZoneName } from './audio/chennaiSoundscape';
+import { playKovilAradhana, type AudioZoneName } from './audio/chennaiSoundscape';
 import { HudOverlay } from './components/HudOverlay';
 
 const ChennaiScene = lazy(() => import('./scene/ChennaiScene'));
@@ -24,6 +24,7 @@ function detectMobileViewport(): boolean {
 export function App() {
   const [isMobile, setIsMobile] = useState(detectMobileViewport);
   const [sceneMounted, setSceneMounted] = useState(false);
+  const [sceneReady, setSceneReady] = useState(false);
   const [timeOfDay, setTimeOfDay] = useState(10.5);
   const [timeMode, setTimeMode] = useState<TimeMode>('manual');
   const [isMonsoon, setIsMonsoon] = useState(false);
@@ -99,6 +100,8 @@ export function App() {
     return () => window.cancelAnimationFrame(id);
   }, []);
 
+  const handleSceneReady = useCallback(() => setSceneReady(true), []);
+
   // Periodically refresh HUD telemetry & animated timeOfDay
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -124,6 +127,9 @@ export function App() {
   }, []);
 
   const handleSelectLandmark = useCallback((landmark: LandmarkDef) => {
+    if (landmark.id === 1) {
+      playKovilAradhana();
+    }
     setFollowedEntityId(null);
     setExploreMode(false);
     setSelected({ kind: 'landmark', landmark });
@@ -276,34 +282,43 @@ export function App() {
           }
         }}
       >
-        <Suspense fallback={null}>
-          {sceneMounted && (
-            <ChennaiScene
-              isMobile={isMobile}
-              timeMode={timeMode}
-              isMonsoon={isMonsoon}
-              bloomEnabled={bloomEnabled}
-              tiltShiftEnabled={tiltShiftEnabled}
-              globeEnabled={globeEnabled}
-              audioEnabled={audioEnabled}
-              cameraCommand={cameraCommand}
-              timeOfDayRef={timeOfDayRef}
-              nightFactorRef={nightFactorRef}
-              monsoonFactorRef={monsoonFactorRef}
-              dragStateRef={dragStateRef}
-              simRegistryRef={simRegistryRef}
-              pinRefs={pinRefs}
-              onClearSelected={() => setSelected(null)}
-              onSelectLandmark={handleSelectLandmark}
-              onSelectEntity={handleSelectEntity}
-              onZoneChange={setAudioZone}
-              onFollowStop={() => setFollowedEntityId(null)}
-            />
-          )}
-        </Suspense>
+        <div className={`canvas-stage${sceneReady ? ' ready' : ''}`}>
+          <Suspense fallback={null}>
+            {sceneMounted && (
+              <ChennaiScene
+                isMobile={isMobile}
+                timeMode={timeMode}
+                isMonsoon={isMonsoon}
+                bloomEnabled={bloomEnabled}
+                tiltShiftEnabled={tiltShiftEnabled}
+                globeEnabled={globeEnabled}
+                audioEnabled={audioEnabled}
+                cameraCommand={cameraCommand}
+                timeOfDayRef={timeOfDayRef}
+                nightFactorRef={nightFactorRef}
+                monsoonFactorRef={monsoonFactorRef}
+                dragStateRef={dragStateRef}
+                simRegistryRef={simRegistryRef}
+                pinRefs={pinRefs}
+                onClearSelected={() => setSelected(null)}
+                onSelectLandmark={handleSelectLandmark}
+                onSelectEntity={handleSelectEntity}
+                onZoneChange={setAudioZone}
+                onFollowStop={() => setFollowedEntityId(null)}
+                onSceneReady={handleSceneReady}
+              />
+            )}
+          </Suspense>
+        </div>
+        {!sceneReady && (
+          <div className="scene-loading-chip" aria-live="polite">
+            Loading 3D Chennai…
+          </div>
+        )}
       </div>
 
       <HudOverlay
+        sceneReady={sceneReady}
         timeOfDay={timeOfDay}
         timeMode={timeMode}
         onSetTimeOfDay={handleSetTimeOfDay}
@@ -330,6 +345,7 @@ export function App() {
           handleStopFollow();
         }}
         onSelectLandmark={handleSelectLandmark}
+        onPlayTempleBell={playKovilAradhana}
         followedEntityId={followedEntityId}
         onFollowEntity={handleFollowEntity}
         onStopFollow={handleStopFollow}

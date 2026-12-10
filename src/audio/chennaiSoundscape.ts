@@ -32,6 +32,169 @@ function createPinkNoiseBuffer(ctx: AudioContext, seconds = 4): AudioBuffer {
   return buffer;
 }
 
+const BRONZE_BELL_RATIOS = [0.5, 1.0, 1.19, 1.5, 2.0, 2.76, 3.41];
+const BRONZE_BELL_WEIGHTS = [0.22, 1.0, 0.68, 0.42, 0.36, 0.24, 0.14];
+
+function strikeBronzeBell(
+  ctx: AudioContext,
+  dest: AudioNode,
+  startTime: number,
+  baseFreq: number,
+  amp: number,
+  decay: number
+): void {
+  // Subtle metallic strike clapper ping
+  const pingOsc = ctx.createOscillator();
+  const pingGain = ctx.createGain();
+  pingOsc.type = 'triangle';
+  pingOsc.frequency.setValueAtTime(baseFreq * 4.2, startTime);
+  pingOsc.frequency.exponentialRampToValueAtTime(
+    baseFreq * 2.4,
+    startTime + 0.045
+  );
+  pingGain.gain.setValueAtTime(0.0001, startTime);
+  pingGain.gain.exponentialRampToValueAtTime(amp * 0.45, startTime + 0.003);
+  pingGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.065);
+  pingOsc.connect(pingGain);
+  pingGain.connect(dest);
+  pingOsc.start(startTime);
+  pingOsc.stop(startTime + 0.08);
+
+  BRONZE_BELL_RATIOS.forEach((ratio, idx) => {
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = baseFreq * ratio;
+    const peak = Math.max(0.0005, amp * BRONZE_BELL_WEIGHTS[idx]);
+    const partialDecay = Math.max(0.45, decay * (1 - idx * 0.1));
+    env.gain.setValueAtTime(0.0001, startTime);
+    env.gain.exponentialRampToValueAtTime(peak, startTime + 0.008);
+    env.gain.exponentialRampToValueAtTime(0.0001, startTime + partialDecay);
+    osc.connect(env);
+    env.connect(dest);
+    osc.start(startTime);
+    osc.stop(startTime + partialDecay + 0.05);
+  });
+}
+
+let aradhanaCtx: AudioContext | null = null;
+let activeAradhanaBus: GainNode | null = null;
+
+/**
+ * Plays a devotional South Indian Kovil Bell Aradhana sequence
+ * (sanctum Kovil Mani, rhythmic Kai Mani chimes, sacred Sangu conch swell,
+ * and soft Tanpura drone) when Kapaleeshwarar Temple is clicked.
+ */
+export function playKovilAradhana(): void {
+  try {
+    const AudioCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtor) return;
+
+    if (!aradhanaCtx || aradhanaCtx.state === 'closed') {
+      aradhanaCtx = new AudioCtor();
+    }
+    const ctx = aradhanaCtx;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+
+    const now = ctx.currentTime;
+    if (activeAradhanaBus) {
+      const prevBus = activeAradhanaBus;
+      prevBus.gain.cancelScheduledValues(now);
+      prevBus.gain.setValueAtTime(prevBus.gain.value, now);
+      prevBus.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    }
+
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(0.34, now);
+    const toneFilter = ctx.createBiquadFilter();
+    toneFilter.type = 'lowpass';
+    toneFilter.frequency.setValueAtTime(4800, now);
+    toneFilter.Q.value = 0.65;
+    bus.connect(toneFilter);
+    toneFilter.connect(ctx.destination);
+    activeAradhanaBus = bus;
+
+    // 1. Deep sanctum Kovil Mani (opening & closing resonant bronze bell tolls)
+    strikeBronzeBell(ctx, bus, now + 0.01, 440, 0.24, 2.9);
+    strikeBronzeBell(ctx, bus, now + 2.65, 440, 0.22, 2.6);
+
+    // 2. Rhythmic Deeparadhana Kai Mani (hand bell) chimes
+    const chimeTimes = [0.34, 0.66, 0.98, 1.32, 1.68, 2.08];
+    chimeTimes.forEach((offset, idx) => {
+      const freq = idx % 2 === 0 ? 784 : 880;
+      const amp = idx % 2 === 0 ? 0.12 : 0.095;
+      strikeBronzeBell(ctx, bus, now + offset, freq, amp, 0.95);
+    });
+
+    // 3. Sacred Sangu (Shankha conch) resonant swell
+    const conchFilter = ctx.createBiquadFilter();
+    conchFilter.type = 'bandpass';
+    conchFilter.frequency.setValueAtTime(520, now + 0.12);
+    conchFilter.Q.value = 4.2;
+    const conchGain = ctx.createGain();
+    conchGain.gain.setValueAtTime(0.0001, now + 0.12);
+    conchGain.gain.linearRampToValueAtTime(0.075, now + 0.58);
+    conchGain.gain.setValueAtTime(0.07, now + 1.65);
+    conchGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.5);
+
+    const conchSaw = ctx.createOscillator();
+    conchSaw.type = 'sawtooth';
+    conchSaw.frequency.setValueAtTime(261.63, now + 0.12);
+    const conchTri = ctx.createOscillator();
+    conchTri.type = 'triangle';
+    conchTri.frequency.setValueAtTime(262.9, now + 0.12);
+
+    const vibrato = ctx.createOscillator();
+    vibrato.type = 'sine';
+    vibrato.frequency.value = 5.0;
+    const vibGain = ctx.createGain();
+    vibGain.gain.value = 3.2;
+    vibrato.connect(vibGain);
+    vibGain.connect(conchSaw.frequency);
+    vibGain.connect(conchTri.frequency);
+
+    conchSaw.connect(conchFilter);
+    conchTri.connect(conchFilter);
+    conchFilter.connect(conchGain);
+    conchGain.connect(bus);
+
+    conchSaw.start(now + 0.12);
+    conchTri.start(now + 0.12);
+    vibrato.start(now + 0.12);
+    conchSaw.stop(now + 2.55);
+    conchTri.stop(now + 2.55);
+    vibrato.stop(now + 2.55);
+
+    // 4. Soft Tanpura Sa-Pa devotional shimmer (G3, D4, G4)
+    const tanpuraFreqs: [number, OscillatorType, number][] = [
+      [196.0, 'sine', 0.04],
+      [293.66, 'triangle', 0.025],
+      [392.0, 'sine', 0.022],
+    ];
+    tanpuraFreqs.forEach(([freq, type, peak]) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      env.gain.setValueAtTime(0.0001, now + 0.05);
+      env.gain.linearRampToValueAtTime(peak, now + 0.45);
+      env.gain.setValueAtTime(peak * 0.85, now + 2.8);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 4.4);
+      osc.connect(env);
+      env.connect(bus);
+      osc.start(now + 0.05);
+      osc.stop(now + 4.48);
+    });
+  } catch {
+    /* ignore audio unlock errors */
+  }
+}
+
 export class ChennaiSoundscape {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -146,20 +309,25 @@ export class ChennaiSoundscape {
 
   private triggerTempleBell(now: number): void {
     if (!this.ctx || !this.bellBusGain) return;
-    const partials = [528, 1056, 1584];
-    partials.forEach((freq, idx) => {
+    const partials = [
+      { ratio: 1.0, weight: 0.085, decay: 2.5 },
+      { ratio: 1.19, weight: 0.055, decay: 2.2 },
+      { ratio: 2.0, weight: 0.032, decay: 1.85 },
+      { ratio: 2.76, weight: 0.02, decay: 1.5 },
+    ];
+    const baseFreq = 528;
+    partials.forEach(({ ratio, weight, decay }) => {
       const osc = this.ctx!.createOscillator();
       const env = this.ctx!.createGain();
       osc.type = 'sine';
-      osc.frequency.value = freq;
-      const peak = 0.08 / (idx + 1);
+      osc.frequency.value = baseFreq * ratio;
       env.gain.setValueAtTime(0.0001, now);
-      env.gain.exponentialRampToValueAtTime(peak, now + 0.015);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + 2.4 - idx * 0.4);
+      env.gain.exponentialRampToValueAtTime(weight, now + 0.012);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
       osc.connect(env);
       env.connect(this.bellBusGain!);
       osc.start(now);
-      osc.stop(now + 2.5);
+      osc.stop(now + decay + 0.05);
     });
   }
 
