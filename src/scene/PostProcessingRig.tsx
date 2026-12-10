@@ -10,6 +10,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 interface PostProcessingRigProps {
   bloomEnabled: boolean;
   tiltShiftEnabled: boolean;
+  isMobile?: boolean;
   nightFactorRef: React.MutableRefObject<number>;
 }
 
@@ -103,6 +104,7 @@ const TiltShiftVShader = {
 export function PostProcessingRig({
   bloomEnabled,
   tiltShiftEnabled,
+  isMobile = false,
   nightFactorRef,
 }: PostProcessingRigProps) {
   const { gl, scene, camera, size } = useThree();
@@ -114,7 +116,7 @@ export function PostProcessingRig({
 
     const rt = new THREE.WebGLRenderTarget(width, height, {
       type: THREE.HalfFloatType,
-      samples: gl.capabilities.isWebGL2 ? 4 : 0,
+      samples: !isMobile && gl.capabilities.isWebGL2 ? 4 : 0,
     });
     rt.texture.name = 'PostProcessingRig.rt';
 
@@ -145,7 +147,7 @@ export function PostProcessingRig({
       tiltHPass,
       tiltVPass,
     };
-  }, [gl, scene, camera]);
+  }, [gl, scene, camera, isMobile]);
 
   useEffect(() => {
     const pixelRatio = gl.getPixelRatio();
@@ -191,13 +193,14 @@ export function PostProcessingRig({
   }, [scene]);
 
   useFrame(({ gl: renderer, scene: sc, camera: cam }) => {
-    if (!bloomEnabled && !tiltShiftEnabled) {
+    const nf = nightFactorRef.current;
+    const needsBloom = bloomEnabled && nf > 0.02;
+    if (!needsBloom && !tiltShiftEnabled) {
       renderer.render(sc, cam);
       return;
     }
 
-    const nf = nightFactorRef.current;
-    pipeline.bloomPass.enabled = bloomEnabled;
+    pipeline.bloomPass.enabled = needsBloom;
     pipeline.bloomPass.strength = 0.04 + nf * 0.46;
     pipeline.tiltHPass.enabled = tiltShiftEnabled;
     pipeline.tiltVPass.enabled = tiltShiftEnabled;

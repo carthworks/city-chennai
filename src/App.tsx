@@ -1,6 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import * as THREE from 'three';
-import { Canvas } from '@react-three/fiber';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { CHENNAI_LANDMARKS } from './data/chennaiLayout';
 import type {
   CameraCommand,
@@ -12,37 +10,30 @@ import type {
   SimStats,
   TimeMode,
 } from './types';
-import { CityDiorama } from './scene/CityDiorama';
-import { ChennaiLandmarks } from './scene/ChennaiLandmarks';
-import { TrafficSimulation } from './scene/TrafficSimulation';
-import { BirdsAndWires } from './scene/BirdsAndWires';
-import { LightingRig, getChennaiIstHours } from './scene/LightingRig';
-import { MonsoonWeather } from './scene/MonsoonWeather';
-import { OceanWaves } from './scene/OceanWaves';
-import { CityGlobe } from './scene/CityGlobe';
-import { SpatialAudioRig } from './scene/SpatialAudioRig';
-import { PostProcessingRig } from './scene/PostProcessingRig';
+import { getChennaiIstHours } from './utils/time';
 import type { AudioZoneName } from './audio/chennaiSoundscape';
-import { CameraRig, OVERVIEW_CAMERA_POS } from './scene/CameraRig';
-import { PinProjector } from './scene/PinProjector';
 import { HudOverlay } from './components/HudOverlay';
 
+const ChennaiScene = lazy(() => import('./scene/ChennaiScene'));
+
+function detectMobileViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+}
+
 export function App() {
+  const [isMobile, setIsMobile] = useState(detectMobileViewport);
+  const [sceneMounted, setSceneMounted] = useState(false);
   const [timeOfDay, setTimeOfDay] = useState(10.5);
   const [timeMode, setTimeMode] = useState<TimeMode>('manual');
   const [isMonsoon, setIsMonsoon] = useState(false);
-  const [bloomEnabled, setBloomEnabled] = useState(true);
+  const [bloomEnabled, setBloomEnabled] = useState(() => !detectMobileViewport());
   const [tiltShiftEnabled, setTiltShiftEnabled] = useState(false);
   const [globeEnabled, setGlobeEnabled] = useState(true);
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [audioZone, setAudioZone] = useState<AudioZoneName>('Chennai');
 
   const [exploreMode, setExploreMode] = useState(false);
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined'
-      ? window.matchMedia('(max-width: 768px), (pointer: coarse)').matches
-      : false
-  );
   const [selected, setSelected] = useState<SelectedEntity | null>(null);
   const [followedEntityId, setFollowedEntityId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] =
@@ -100,6 +91,12 @@ export function App() {
     update();
     mq.addEventListener('change', update);
     return () => mq.removeEventListener('change', update);
+  }, []);
+
+  // Let initial shell paint first, then mount the lazy 3D WebGL scene chunk
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => setSceneMounted(true));
+    return () => window.cancelAnimationFrame(id);
   }, []);
 
   // Periodically refresh HUD telemetry & animated timeOfDay
@@ -279,76 +276,31 @@ export function App() {
           }
         }}
       >
-        <Canvas
-          shadows
-          dpr={isMobile ? [1, 1.5] : [1, 2]}
-          gl={{
-            antialias: true,
-            powerPreference: 'high-performance',
-            toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.05,
-          }}
-          camera={{
-            position: OVERVIEW_CAMERA_POS,
-            fov: 40,
-            near: 0.5,
-            far: 600,
-          }}
-          onPointerMissed={() => {
-            if (!dragStateRef.current.moved) {
-              setSelected(null);
-            }
-          }}
-        >
-          <LightingRig
-            timeOfDayRef={timeOfDayRef}
-            timeMode={timeMode}
-            isMonsoon={isMonsoon}
-            nightFactorRef={nightFactorRef}
-            monsoonFactorRef={monsoonFactorRef}
-          />
-          <CityDiorama
-            nightFactorRef={nightFactorRef}
-            monsoonFactorRef={monsoonFactorRef}
-          />
-          <OceanWaves
-            nightFactorRef={nightFactorRef}
-            monsoonFactorRef={monsoonFactorRef}
-          />
-          <ChennaiLandmarks
-            onSelectLandmark={handleSelectLandmark}
-            dragStateRef={dragStateRef}
-            nightFactorRef={nightFactorRef}
-            monsoonFactorRef={monsoonFactorRef}
-            timeOfDayRef={timeOfDayRef}
-          />
-          <TrafficSimulation
-            simRegistryRef={simRegistryRef}
-            dragStateRef={dragStateRef}
-            monsoonFactorRef={monsoonFactorRef}
-            nightFactorRef={nightFactorRef}
-            onSelectEntity={handleSelectEntity}
-          />
-          <BirdsAndWires nightFactorRef={nightFactorRef} />
-          <MonsoonWeather monsoonFactorRef={monsoonFactorRef} />
-          <SpatialAudioRig
-            audioEnabled={audioEnabled}
-            monsoonFactorRef={monsoonFactorRef}
-            onZoneChange={setAudioZone}
-          />
-          {globeEnabled && <CityGlobe nightFactorRef={nightFactorRef} />}
-          <PostProcessingRig
-            bloomEnabled={bloomEnabled}
-            tiltShiftEnabled={tiltShiftEnabled}
-            nightFactorRef={nightFactorRef}
-          />
-          <CameraRig
-            command={cameraCommand}
-            simRegistryRef={simRegistryRef}
-            onFollowStop={() => setFollowedEntityId(null)}
-          />
-          <PinProjector pinRefs={pinRefs} />
-        </Canvas>
+        <Suspense fallback={null}>
+          {sceneMounted && (
+            <ChennaiScene
+              isMobile={isMobile}
+              timeMode={timeMode}
+              isMonsoon={isMonsoon}
+              bloomEnabled={bloomEnabled}
+              tiltShiftEnabled={tiltShiftEnabled}
+              globeEnabled={globeEnabled}
+              audioEnabled={audioEnabled}
+              cameraCommand={cameraCommand}
+              timeOfDayRef={timeOfDayRef}
+              nightFactorRef={nightFactorRef}
+              monsoonFactorRef={monsoonFactorRef}
+              dragStateRef={dragStateRef}
+              simRegistryRef={simRegistryRef}
+              pinRefs={pinRefs}
+              onClearSelected={() => setSelected(null)}
+              onSelectLandmark={handleSelectLandmark}
+              onSelectEntity={handleSelectEntity}
+              onZoneChange={setAudioZone}
+              onFollowStop={() => setFollowedEntityId(null)}
+            />
+          )}
+        </Suspense>
       </div>
 
       <HudOverlay

@@ -4,11 +4,15 @@ import { useFrame, useThree } from '@react-three/fiber';
 import type { TimeMode } from '../types';
 import { nightMaterials } from './materials';
 import { SkyDome } from './SkyDome';
+import { getChennaiIstHours } from '../utils/time';
+
+export { getChennaiIstHours };
 
 interface LightingRigProps {
   timeOfDayRef: React.MutableRefObject<number>;
   timeMode: TimeMode;
   isMonsoon: boolean;
+  isMobile?: boolean;
   nightFactorRef: React.MutableRefObject<number>;
   monsoonFactorRef: React.MutableRefObject<number>;
 }
@@ -148,16 +152,6 @@ const MONSOON_DAY_CLOUD = new THREE.Color('#667382');
 const MONSOON_NIGHT_CLOUD = new THREE.Color('#232d40');
 const LIGHTNING_FLASH_COLOR = new THREE.Color('#dceaff');
 
-export function getChennaiIstHours(): number {
-  const now = new Date();
-  const utcMinutes =
-    now.getUTCHours() * 60 +
-    now.getUTCMinutes() +
-    now.getUTCSeconds() / 60;
-  const istMinutes = (utcMinutes + 330) % 1440;
-  return istMinutes / 60;
-}
-
 function smoothstep01(t: number): number {
   const x = Math.max(0, Math.min(1, t));
   return x * x * (3 - 2 * x);
@@ -167,6 +161,7 @@ export function LightingRig({
   timeOfDayRef,
   timeMode,
   isMonsoon,
+  isMobile = false,
   nightFactorRef,
   monsoonFactorRef,
 }: LightingRigProps) {
@@ -365,7 +360,7 @@ export function LightingRig({
         position={[48, 66, 38]}
         intensity={1.82}
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]}
         shadow-camera-left={-58}
         shadow-camera-right={58}
         shadow-camera-top={58}
