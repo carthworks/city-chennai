@@ -918,3 +918,46 @@ export const PEDESTRIAN_PATHS: PedestrianPath[] = [
     closed: true,
   },
 ];
+
+export const CHENNAI_TOUR_STOPS: { landmarkId: number; caption: string }[] = [
+  {
+    landmarkId: 8,
+    caption:
+      'Begin at Chennai’s 1873 terracotta railway terminus with its working clock tower.',
+  },
+  {
+    landmarkId: 12,
+    caption:
+      'Cross the Cooum estuary over Chennai’s iconic 1869 chessboard bowstring bridge.',
+  },
+  {
+    landmarkId: 2,
+    caption:
+      'Sweep down the golden Bay of Bengal shoreline past Marina’s lighthouse and surf.',
+  },
+  {
+    landmarkId: 1,
+    caption:
+      'Visit 7th-century Mylapore’s 7-tier Dravidian Raja Gopuram and sacred lotus Teppakulam.',
+  },
+  {
+    landmarkId: 13,
+    caption:
+      'Glide above M. A. Chidambaram Stadium — Chennai’s historic home of cricket.',
+  },
+  {
+    landmarkId: 3,
+    caption:
+      'Dive into the colorful shopping heartland of Ranganathan Street and silk emporiums.',
+  },
+  {
+    landmarkId: 7,
+    caption:
+      'Head south across the Adyar River to Chennai’s glass-and-steel IT corridor.',
+  },
+  {
+    landmarkId: 9,
+    caption:
+      'Finish on the south-west runway watching flights climb over Guindy National Park.',
+  },
+];

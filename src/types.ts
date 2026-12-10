@@ -80,10 +80,17 @@ export type SelectedEntity =
 export type CameraCommand =
   | { type: 'overview'; nonce: number }
   | { type: 'explore'; nonce: number }
+  | { type: 'snapNorth'; nonce: number }
   | { type: 'zoom'; factor: number; nonce: number }
   | { type: 'flyTo'; target: [number, number, number]; position: [number, number, number]; nonce: number }
   | { type: 'follow'; entityId: string; nonce: number }
   | { type: 'unfollow'; nonce: number };
+
+export interface LiveEntityTelemetry {
+  speedKmh: number;
+  location: string;
+  detail?: string;
+}
 
 export interface SimStats {
   vehicleCount: number;
@@ -95,6 +102,7 @@ export interface SimStats {
 
 export interface SimRegistry {
   getEntityWorldPos: (entityId: string, out: THREE.Vector3) => boolean;
+  getEntityTelemetry: (entityId: string) => LiveEntityTelemetry | null;
   getRandomVehicle: () => {
     entityId: string;
     label: string;

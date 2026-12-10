@@ -13,13 +13,17 @@ export const EXPLORE_TARGET: [number, number, number] = [0, 1.2, 4];
 interface CameraRigProps {
   command: CameraCommand | null;
   simRegistryRef: React.MutableRefObject<SimRegistry>;
+  compassArrowRef?: React.MutableRefObject<HTMLSpanElement | null>;
   onFollowStop?: () => void;
+  onUserInteract?: () => void;
 }
 
 export function CameraRig({
   command,
   simRegistryRef,
+  compassArrowRef,
   onFollowStop,
+  onUserInteract,
 }: CameraRigProps) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const { camera, size } = useThree();
@@ -61,6 +65,7 @@ export function CameraRig({
     snapTimer: 0,
   });
 
+  const lastAzRef = useRef<number | null>(null);
   const tmpVec = useMemo(() => new THREE.Vector3(), []);
   const fwdVec = useMemo(() => new THREE.Vector3(), []);
   const rightVec = useMemo(() => new THREE.Vector3(), []);
@@ -106,6 +111,20 @@ export function CameraRig({
       flyRef.current.active = true;
       flyRef.current.target.set(...EXPLORE_TARGET);
       flyRef.current.position.set(...EXPLORE_CAMERA_POS);
+    } else if (command.type === 'snapNorth') {
+      const controls = controlsRef.current;
+      if (controls) {
+        followRef.current.entityId = null;
+        flyRef.current.active = true;
+        flyRef.current.target.copy(controls.target);
+        const offset = camera.position.clone().sub(controls.target);
+        const horizDist = Math.max(4, Math.hypot(offset.x, offset.z));
+        flyRef.current.position.set(
+          controls.target.x,
+          controls.target.y + offset.y,
+          controls.target.z + horizDist
+        );
+      }
     } else if (command.type === 'zoom') {
       const controls = controlsRef.current;
       if (controls) {
@@ -152,6 +171,7 @@ export function CameraRig({
 
     if (moveForward !== 0 || moveRight !== 0) {
       flyRef.current.active = false;
+      onUserInteract?.();
       if (followRef.current.entityId) {
         followRef.current.entityId = null;
         followRef.current.hasPrev = false;
@@ -231,6 +251,23 @@ export function CameraRig({
     }
 
     controls.update();
+
+    if (compassArrowRef?.current) {
+      const azDeg =
+        (Math.atan2(
+          camera.position.x - controls.target.x,
+          camera.position.z - controls.target.z
+        ) *
+          180) /
+        Math.PI;
+      if (
+        lastAzRef.current === null ||
+        Math.abs(azDeg - lastAzRef.current) >= 0.25
+      ) {
+        lastAzRef.current = azDeg;
+        compassArrowRef.current.style.transform = `rotate(${azDeg.toFixed(1)}deg)`;
+      }
+    }
   });
 
   return (
@@ -250,6 +287,7 @@ export function CameraRig({
       onStart={() => {
         // User dragging cancels active flyTo smoothly
         flyRef.current.active = false;
+        onUserInteract?.();
       }}
     />
   );

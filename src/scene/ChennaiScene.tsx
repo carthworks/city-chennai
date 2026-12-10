@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import type { AudioZoneName } from '../audio/chennaiSoundscape';
 import type {
   CameraCommand,
@@ -38,11 +38,14 @@ export interface ChennaiSceneProps {
   dragStateRef: React.MutableRefObject<DragState>;
   simRegistryRef: React.MutableRefObject<SimRegistry>;
   pinRefs: React.MutableRefObject<Record<number, HTMLButtonElement | null>>;
+  compassArrowRef: React.MutableRefObject<HTMLSpanElement | null>;
+  captureFrameRef: React.MutableRefObject<(() => string | null) | null>;
   onClearSelected: () => void;
   onSelectLandmark: (landmark: LandmarkDef) => void;
   onSelectEntity: (entity: SelectedEntity) => void;
   onZoneChange: (zone: AudioZoneName) => void;
   onFollowStop: () => void;
+  onUserInteract?: () => void;
   onSceneReady?: () => void;
 }
 
@@ -54,6 +57,24 @@ function SceneReadyNotifier({ onReady }: { onReady?: () => void }) {
       onReady?.();
     }
   });
+  return null;
+}
+
+function FrameCaptureBridge({
+  captureFrameRef,
+}: {
+  captureFrameRef: React.MutableRefObject<(() => string | null) | null>;
+}) {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => {
+    captureFrameRef.current = () => {
+      gl.render(scene, camera);
+      return gl.domElement.toDataURL('image/png');
+    };
+    return () => {
+      captureFrameRef.current = null;
+    };
+  }, [gl, scene, camera, captureFrameRef]);
   return null;
 }
 
@@ -72,11 +93,14 @@ export default function ChennaiScene({
   dragStateRef,
   simRegistryRef,
   pinRefs,
+  compassArrowRef,
+  captureFrameRef,
   onClearSelected,
   onSelectLandmark,
   onSelectEntity,
   onZoneChange,
   onFollowStop,
+  onUserInteract,
   onSceneReady,
 }: ChennaiSceneProps) {
   // Stage ambient secondary layers across 2 animation frames to avoid one long startup task
@@ -165,9 +189,12 @@ export default function ChennaiScene({
       <CameraRig
         command={cameraCommand}
         simRegistryRef={simRegistryRef}
+        compassArrowRef={compassArrowRef}
         onFollowStop={onFollowStop}
+        onUserInteract={onUserInteract}
       />
       <PinProjector pinRefs={pinRefs} />
+      <FrameCaptureBridge captureFrameRef={captureFrameRef} />
       <SceneReadyNotifier onReady={onSceneReady} />
     </Canvas>
   );

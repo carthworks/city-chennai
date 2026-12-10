@@ -122,6 +122,23 @@ function getNeighborhoodAt(x: number, z: number): string {
   return 'Nungambakkam';
 }
 
+function getRoadLabel(edgeId: string): string {
+  if (edgeId.startsWith('p')) return 'Poonamallee High Rd';
+  if (edgeId.startsWith('cs')) return 'Cooum South Bank Rd';
+  if (edgeId.startsWith('ct')) return 'Cathedral Rd';
+  if (edgeId.startsWith('an')) return 'Adyar North Bank Rd';
+  if (edgeId.startsWith('s')) return 'Velachery–OMR Rd';
+  if (edgeId.startsWith('ns1')) return 'Inner Ring Rd';
+  if (edgeId.startsWith('ns2')) return 'GST Road';
+  if (edgeId.startsWith('ns3')) return 'Anna Salai';
+  if (edgeId.startsWith('ns4')) return 'OMR / Royapettah High Rd';
+  if (edgeId.startsWith('ns5')) return 'Kamarajar Salai';
+  if (edgeId.startsWith('rb') || edgeId.startsWith('kw_rbw')) {
+    return 'Kathipara Roundabout';
+  }
+  return '';
+}
+
 export function TrafficSimulation({
   simRegistryRef,
   dragStateRef,
@@ -526,6 +543,46 @@ export function TrafficSimulation({
         out.copy(v.worldPos);
         return true;
       },
+      getEntityTelemetry: (entityId: string) => {
+        if (entityId === 'train-express') {
+          const tr = trainStateRef.current;
+          return {
+            speedKmh: tr.statusText.includes('Boarding') ? 0 : 58,
+            location: getNeighborhoodAt(tr.worldPos.x, tr.worldPos.z),
+            detail: tr.statusText,
+          };
+        }
+        if (entityId === 'plane-tambaram') {
+          const ps = planeStateRef.current;
+          const speedKmh = ps.phaseText.includes('Runway')
+            ? 110
+            : ps.phaseText.includes('Climbing')
+            ? 245
+            : 285;
+          return {
+            speedKmh,
+            location: getNeighborhoodAt(ps.worldPos.x, ps.worldPos.z),
+            detail: `ALT ${Math.max(15, Math.round(ps.worldPos.y * 18))} m · ${ps.phaseText}`,
+          };
+        }
+        const metro = metroStatesRef.current.find((m) => m.id === entityId);
+        if (metro) {
+          return {
+            speedKmh: 46,
+            location: getNeighborhoodAt(metro.worldPos.x, metro.worldPos.z),
+            detail: `CMRL ${metro.line}`,
+          };
+        }
+        const v = vehicles.find((item) => item.id === entityId);
+        if (!v) return null;
+        const hood = getNeighborhoodAt(v.worldPos.x, v.worldPos.z);
+        const road = getRoadLabel(edges[v.edgeIdx]?.id ?? '');
+        const firstSeg = hood.split(' / ')[0];
+        return {
+          speedKmh: Math.round(v.currentSpeed * 7.5),
+          location: road && !hood.includes(road) ? `${firstSeg} · ${road}` : hood,
+        };
+      },
       getRandomVehicle: () => {
         if (vehicles.length === 0) return null;
         const active = vehicles.filter((v) => v.activeScale > 0.25);
@@ -547,7 +604,7 @@ export function TrafficSimulation({
         planePhase: planeStateRef.current.phaseText,
       },
     };
-  }, [simRegistryRef, vehicles]);
+  }, [simRegistryRef, vehicles, edges]);
 
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const wheelDummy = useMemo(() => {

@@ -1,16 +1,18 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { CHENNAI_LANDMARKS } from './data/chennaiLayout';
+import { CHENNAI_LANDMARKS, CHENNAI_TOUR_STOPS } from './data/chennaiLayout';
 import type {
   CameraCommand,
   DragState,
   LandmarkCategory,
   LandmarkDef,
+  LiveEntityTelemetry,
   SelectedEntity,
   SimRegistry,
   SimStats,
   TimeMode,
 } from './types';
-import { getChennaiIstHours } from './utils/time';
+import { formatSimTime, getChennaiIstHours, getTimePhase } from './utils/time';
+import { exportChennaiPostcard } from './utils/postcard';
 import { playKovilAradhana, type AudioZoneName } from './audio/chennaiSoundscape';
 import { HudOverlay } from './components/HudOverlay';
 
@@ -42,6 +44,13 @@ export function App() {
   const [cameraCommand, setCameraCommand] = useState<CameraCommand | null>(
     null
   );
+  const [tourActive, setTourActive] = useState(false);
+  const [tourPaused, setTourPaused] = useState(false);
+  const [tourIndex, setTourIndex] = useState(0);
+  const [captureStatus, setCaptureStatus] = useState<'idle' | 'saved'>('idle');
+  const [liveTelemetry, setLiveTelemetry] = useState<LiveEntityTelemetry | null>(
+    null
+  );
   const [stats, setStats] = useState<SimStats>({
     vehicleCount: 94,
     pedestrianCount: 340,
@@ -54,6 +63,12 @@ export function App() {
   const nextNonce = () => ++nonceRef.current;
 
   const pinRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+  const compassArrowRef = useRef<HTMLSpanElement | null>(null);
+  const captureFrameRef = useRef<(() => string | null) | null>(null);
+  const captureResetTimerRef = useRef<number | null>(null);
+  const selectedRef = useRef<SelectedEntity | null>(null);
+  selectedRef.current = selected;
+
   const timeOfDayRef = useRef(10.5);
   const nightFactorRef = useRef(0);
   const monsoonFactorRef = useRef(0);
@@ -65,6 +80,7 @@ export function App() {
 
   const simRegistryRef = useRef<SimRegistry>({
     getEntityWorldPos: () => false,
+    getEntityTelemetry: () => null,
     getRandomVehicle: () => null,
     stats: {
       vehicleCount: 94,
@@ -102,13 +118,90 @@ export function App() {
 
   const handleSceneReady = useCallback(() => setSceneReady(true), []);
 
-  // Periodically refresh HUD telemetry & animated timeOfDay
+  // Periodically refresh HUD telemetry, live ride-along speed/location & animated timeOfDay
   useEffect(() => {
     const id = window.setInterval(() => {
       setStats({ ...simRegistryRef.current.stats });
       setTimeOfDay(timeOfDayRef.current);
+      const sel = selectedRef.current;
+      if (sel && sel.kind !== 'landmark') {
+        setLiveTelemetry(simRegistryRef.current.getEntityTelemetry(sel.entityId));
+      } else {
+        setLiveTelemetry(null);
+      }
     }, 350);
     return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (captureResetTimerRef.current) {
+        window.clearTimeout(captureResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flyToLandmark = useCallback((landmark: LandmarkDef) => {
+    if (landmark.id === 1) {
+      playKovilAradhana();
+    }
+    setFollowedEntityId(null);
+    setExploreMode(false);
+    setSelected({ kind: 'landmark', landmark });
+    setCameraCommand({
+      type: 'flyTo',
+      target: landmark.focusTarget,
+      position: landmark.cameraPos,
+      nonce: nextNonce(),
+    });
+  }, []);
+
+  const goToTourStop = useCallback(
+    (idx: number) => {
+      const len = CHENNAI_TOUR_STOPS.length;
+      const nextIdx = ((idx % len) + len) % len;
+      const stop = CHENNAI_TOUR_STOPS[nextIdx];
+      const lm = CHENNAI_LANDMARKS.find((l) => l.id === stop.landmarkId);
+      setTourIndex(nextIdx);
+      if (lm) flyToLandmark(lm);
+    },
+    [flyToLandmark]
+  );
+
+  // Auto-advance Chennai Tour every 6.5s unless paused
+  useEffect(() => {
+    if (!tourActive || tourPaused) return;
+    const id = window.setTimeout(() => {
+      goToTourStop(tourIndex + 1);
+    }, 6500);
+    return () => window.clearTimeout(id);
+  }, [tourActive, tourPaused, tourIndex, goToTourStop]);
+
+  const handleStopTour = useCallback(() => {
+    setTourActive(false);
+    setTourPaused(false);
+  }, []);
+
+  const handleToggleTour = useCallback(() => {
+    if (tourActive) {
+      handleStopTour();
+    } else {
+      setTourActive(true);
+      setTourPaused(false);
+      goToTourStop(0);
+    }
+  }, [tourActive, handleStopTour, goToTourStop]);
+
+  const handleTourPrev = useCallback(() => {
+    goToTourStop(tourIndex - 1);
+  }, [tourIndex, goToTourStop]);
+
+  const handleTourNext = useCallback(() => {
+    goToTourStop(tourIndex + 1);
+  }, [tourIndex, goToTourStop]);
+
+  const handleTourTogglePause = useCallback(() => {
+    setTourPaused((p) => !p);
   }, []);
 
   const handleSetTimeOfDay = useCallback((hour: number) => {
@@ -126,29 +219,31 @@ export function App() {
     }
   }, []);
 
-  const handleSelectLandmark = useCallback((landmark: LandmarkDef) => {
-    if (landmark.id === 1) {
-      playKovilAradhana();
-    }
-    setFollowedEntityId(null);
-    setExploreMode(false);
-    setSelected({ kind: 'landmark', landmark });
-    setCameraCommand({
-      type: 'flyTo',
-      target: landmark.focusTarget,
-      position: landmark.cameraPos,
-      nonce: nextNonce(),
-    });
-  }, []);
+  const handleSelectLandmark = useCallback(
+    (landmark: LandmarkDef) => {
+      setTourActive(false);
+      setTourPaused(false);
+      flyToLandmark(landmark);
+    },
+    [flyToLandmark]
+  );
 
   const handleSelectEntity = useCallback((entity: SelectedEntity) => {
+    setTourActive(false);
+    setTourPaused(false);
     setFollowedEntityId(null);
     setSelected(entity);
+    if (entity.kind !== 'landmark') {
+      setLiveTelemetry(simRegistryRef.current.getEntityTelemetry(entity.entityId));
+    }
   }, []);
 
   const handleFollowEntity = useCallback((entityId: string) => {
+    setTourActive(false);
+    setTourPaused(false);
     setExploreMode(false);
     setFollowedEntityId(entityId);
+    setLiveTelemetry(simRegistryRef.current.getEntityTelemetry(entityId));
     setCameraCommand({
       type: 'follow',
       entityId,
@@ -162,10 +257,47 @@ export function App() {
   }, []);
 
   const handleResetOverview = useCallback(() => {
+    setTourActive(false);
+    setTourPaused(false);
     setFollowedEntityId(null);
     setExploreMode(false);
     setCameraCommand({ type: 'overview', nonce: nextNonce() });
   }, []);
+
+  const handleSnapNorth = useCallback(() => {
+    setTourActive(false);
+    setTourPaused(false);
+    setFollowedEntityId(null);
+    setCameraCommand({ type: 'snapNorth', nonce: nextNonce() });
+  }, []);
+
+  const handleCapturePostcard = useCallback(async () => {
+    const raw = captureFrameRef.current?.();
+    if (!raw) return;
+    const hr = timeOfDayRef.current;
+    const sel = selectedRef.current;
+    const subtitle =
+      sel?.kind === 'landmark'
+        ? sel.landmark.name
+        : sel
+        ? sel.label
+        : undefined;
+    const ok = await exportChennaiPostcard(raw, {
+      simClock: formatSimTime(hr),
+      phase: getTimePhase(hr),
+      isMonsoon,
+      subtitle,
+    });
+    if (ok) {
+      setCaptureStatus('saved');
+      if (captureResetTimerRef.current) {
+        window.clearTimeout(captureResetTimerRef.current);
+      }
+      captureResetTimerRef.current = window.setTimeout(() => {
+        setCaptureStatus('idle');
+      }, 2000);
+    }
+  }, [isMonsoon]);
 
   const handleZoomIn = useCallback(() => {
     setCameraCommand({ type: 'zoom', factor: 0.74, nonce: nextNonce() });
@@ -176,6 +308,8 @@ export function App() {
   }, []);
 
   const handleToggleExplore = useCallback(() => {
+    setTourActive(false);
+    setTourPaused(false);
     setFollowedEntityId(null);
     setExploreMode((prev) => {
       const next = !prev;
@@ -215,6 +349,8 @@ export function App() {
       } else if (e.code === 'KeyR') {
         handleResetOverview();
       } else if (e.code === 'Escape') {
+        setTourActive(false);
+        setTourPaused(false);
         setSelected(null);
         handleStopFollow();
       } else if (e.code === 'KeyF') {
@@ -300,11 +436,18 @@ export function App() {
                 dragStateRef={dragStateRef}
                 simRegistryRef={simRegistryRef}
                 pinRefs={pinRefs}
-                onClearSelected={() => setSelected(null)}
+                compassArrowRef={compassArrowRef}
+                captureFrameRef={captureFrameRef}
+                onClearSelected={() => {
+                  setTourActive(false);
+                  setTourPaused(false);
+                  setSelected(null);
+                }}
                 onSelectLandmark={handleSelectLandmark}
                 onSelectEntity={handleSelectEntity}
                 onZoneChange={setAudioZone}
                 onFollowStop={() => setFollowedEntityId(null)}
+                onUserInteract={handleStopTour}
                 onSceneReady={handleSceneReady}
               />
             )}
@@ -339,8 +482,30 @@ export function App() {
         exploreMode={exploreMode}
         onToggleExplore={handleToggleExplore}
         onResetOverview={handleResetOverview}
+        compassArrowRef={compassArrowRef}
+        onSnapNorth={handleSnapNorth}
+        tourActive={tourActive}
+        tourPaused={tourPaused}
+        tourIndex={tourIndex}
+        tourStopCount={CHENNAI_TOUR_STOPS.length}
+        tourCaption={CHENNAI_TOUR_STOPS[tourIndex]?.caption ?? ''}
+        tourLandmarkName={
+          CHENNAI_LANDMARKS.find(
+            (l) => l.id === CHENNAI_TOUR_STOPS[tourIndex]?.landmarkId
+          )?.name ?? ''
+        }
+        onToggleTour={handleToggleTour}
+        onTourPrev={handleTourPrev}
+        onTourNext={handleTourNext}
+        onTourTogglePause={handleTourTogglePause}
+        onStopTour={handleStopTour}
+        onCapturePostcard={handleCapturePostcard}
+        captureStatus={captureStatus}
+        liveTelemetry={liveTelemetry}
         selected={selected}
         onClearSelected={() => {
+          setTourActive(false);
+          setTourPaused(false);
           setSelected(null);
           handleStopFollow();
         }}

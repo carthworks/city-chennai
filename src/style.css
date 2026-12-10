@@ -243,6 +243,39 @@ body.night .landmark-pin:hover {
   color: var(--text-muted);
 }
 
+.compass-inline-btn {
+  border: 1px solid var(--border-hair);
+  background: rgba(128, 128, 128, 0.08);
+  color: var(--text-main);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  padding: 1px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: baseline;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.compass-inline-btn:hover {
+  background: var(--bg-pill-dark);
+  color: #faf7f0;
+  border-color: transparent;
+}
+
+body.night .compass-inline-btn:hover {
+  color: #141926;
+}
+
+.compass-arrow {
+  display: inline-block;
+  font-weight: 700;
+  transition: transform 0.08s linear;
+}
+
 /* Top-Right Nav Pills */
 .nav-cluster {
   display: flex;
@@ -764,6 +797,55 @@ body.night .inspector-btn.primary {
   color: #141926;
 }
 
+.ride-telemetry {
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hair);
+}
+
+.ride-speed-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.ride-speed-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--bg-pill-dark);
+  flex-shrink: 0;
+}
+
+.speed-bar-track {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.16);
+  overflow: hidden;
+}
+
+.speed-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0f766e, #e36414);
+  transition: width 0.28s ease;
+}
+
+body.night .speed-bar-fill {
+  background: linear-gradient(90deg, #38bdf8, #fbbf24);
+}
+
+.ride-location {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
 /* Bottom Row */
 .hud-bottom {
   display: flex;
@@ -938,6 +1020,87 @@ body.night .explore-main-pill {
 
 body.night .quick-tool-btn.active {
   color: #141926;
+}
+
+.quick-tool-btn.saved {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.tour-banner {
+  width: min(440px, calc(100vw - 440px));
+  background: var(--bg-pill);
+  border: 1px solid var(--border-hair);
+  border-radius: 14px;
+  padding: 10px 13px 9px;
+  box-shadow: var(--shadow-soft);
+  backdrop-filter: blur(12px);
+}
+
+.tour-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.tour-kicker {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent-dot);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tour-banner-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tour-ctrl-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hair);
+  background: transparent;
+  color: var(--text-main);
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.tour-ctrl-btn:hover {
+  background: rgba(128, 128, 128, 0.14);
+}
+
+.tour-caption {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  margin-bottom: 7px;
+}
+
+.tour-progress-bar {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--accent-dot);
+  transform-origin: left center;
+  animation: welcomeToastProgress 6.5s linear forwards;
+}
+
+.tour-banner.paused .tour-progress-bar {
+  animation-play-state: paused;
 }
 
 /* About Modal */
@@ -1318,13 +1481,14 @@ body.night .welcome-toast-guide-btn {
 
   .quick-toolbar {
     right: max(10px, env(safe-area-inset-right));
-    top: 44%;
+    top: calc(max(10px, env(safe-area-inset-top)) + 162px);
+    transform: none;
     padding: 4px;
   }
 
   .quick-tool-btn {
-    width: 38px;
-    height: 38px;
+    width: 34px;
+    height: 34px;
   }
 
   .landmark-pin {
@@ -1341,6 +1505,17 @@ body.night .welcome-toast-guide-btn {
     max-width: 340px;
     margin: 0 auto;
     padding: 10px 12px 8px;
+  }
+
+  .tour-banner {
+    width: calc(100vw - 24px);
+    max-width: 420px;
+    padding: 8px 11px 7px;
+  }
+
+  .tour-caption {
+    font-size: 11px;
+    margin-bottom: 5px;
   }
 }
 

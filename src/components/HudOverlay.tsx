@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CATEGORY_META, CHENNAI_LANDMARKS } from '../data/chennaiLayout';
 import type { AudioZoneName } from '../audio/chennaiSoundscape';
+import { formatSimTime, getTimePhase } from '../utils/time';
 import type {
   LandmarkCategory,
   LandmarkDef,
+  LiveEntityTelemetry,
   SelectedEntity,
   SimStats,
   TimeMode,
@@ -32,6 +34,22 @@ interface HudOverlayProps {
   exploreMode: boolean;
   onToggleExplore: () => void;
   onResetOverview: () => void;
+  compassArrowRef: React.MutableRefObject<HTMLSpanElement | null>;
+  onSnapNorth: () => void;
+  tourActive: boolean;
+  tourPaused: boolean;
+  tourIndex: number;
+  tourStopCount: number;
+  tourCaption: string;
+  tourLandmarkName: string;
+  onToggleTour: () => void;
+  onTourPrev: () => void;
+  onTourNext: () => void;
+  onTourTogglePause: () => void;
+  onStopTour: () => void;
+  onCapturePostcard: () => void;
+  captureStatus: 'idle' | 'saved';
+  liveTelemetry: LiveEntityTelemetry | null;
   selected: SelectedEntity | null;
   onClearSelected: () => void;
   onSelectLandmark: (landmark: LandmarkDef) => void;
@@ -75,25 +93,6 @@ const TIME_PRESETS = [
   { label: 'Night', hour: 21.5 },
 ];
 
-function formatSimTime(hour: number): string {
-  const normalized = ((hour % 24) + 24) % 24;
-  const totalMins = Math.round(normalized * 60) % 1440;
-  const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
-  const mm = String(totalMins % 60).padStart(2, '0');
-  return `${hh}:${mm}`;
-}
-
-function getTimePhase(hour: number): TimePhase {
-  const h = ((hour % 24) + 24) % 24;
-  if (h >= 5.25 && h < 6.75) return 'Dawn';
-  if (h >= 6.75 && h < 11.0) return 'Morning';
-  if (h >= 11.0 && h < 14.5) return 'Midday';
-  if (h >= 14.5 && h < 17.0) return 'Afternoon';
-  if (h >= 17.0 && h < 18.35) return 'Golden Hour';
-  if (h >= 18.35 && h < 19.5) return 'Dusk';
-  return 'Night';
-}
-
 function getPhaseIcon(phase: TimePhase): string {
   if (phase === 'Night') return '☾';
   if (phase === 'Dawn' || phase === 'Golden Hour' || phase === 'Dusk') return '◐';
@@ -122,6 +121,22 @@ export function HudOverlay({
   exploreMode,
   onToggleExplore,
   onResetOverview,
+  compassArrowRef,
+  onSnapNorth,
+  tourActive,
+  tourPaused,
+  tourIndex,
+  tourStopCount,
+  tourCaption,
+  tourLandmarkName,
+  onToggleTour,
+  onTourPrev,
+  onTourNext,
+  onTourTogglePause,
+  onStopTour,
+  onCapturePostcard,
+  captureStatus,
+  liveTelemetry,
   selected,
   onClearSelected,
   onSelectLandmark,
@@ -290,9 +305,20 @@ export function HudOverlay({
             <div className="telemetry-line">
               {simClock} &middot; {phase.toUpperCase()}
               {timeMode === 'live' ? ' · LIVE IST' : ''}
-              {isMonsoon ? ' · MONSOON' : ''} &middot; N ↑ &middot;{' '}
-              {stats.vehicleCount} VEHICLES &middot; {stats.metroCount} METROS
-              &middot; {stats.pedestrianCount} PEOPLE
+              {isMonsoon ? ' · MONSOON' : ''} &middot;{' '}
+              <button
+                type="button"
+                className="compass-inline-btn"
+                onClick={onSnapNorth}
+                title="Snap camera to true North"
+              >
+                <span>N</span>
+                <span ref={compassArrowRef} className="compass-arrow">
+                  ↑
+                </span>
+              </button>{' '}
+              &middot; {stats.vehicleCount} VEHICLES &middot; {stats.metroCount}{' '}
+              METROS &middot; {stats.pedestrianCount} PEOPLE
             </div>
           </div>
 
@@ -304,6 +330,14 @@ export function HudOverlay({
                 onClick={onToggleExplore}
               >
                 {exploreMode ? 'Globe View' : 'Street View'}
+              </button>
+              <button
+                type="button"
+                className={`pill-btn${tourActive ? ' solid' : ''}`}
+                onClick={onToggleTour}
+                title="Cinematic Guided Tour of Chennai"
+              >
+                {tourActive ? '■ Tour' : '▶ Tour'}
               </button>
               <button
                 type="button"
@@ -714,6 +748,36 @@ export function HudOverlay({
                 </div>
               </>
             )}
+            {selected.kind !== 'landmark' && (() => {
+              const fallbackSpeed =
+                selected.kind === 'vehicle'
+                  ? selected.speedKmh
+                  : selected.kind === 'train'
+                  ? 58
+                  : selected.kind === 'metro'
+                  ? 46
+                  : 245;
+              const speedKmh = liveTelemetry?.speedKmh ?? fallbackSpeed;
+              const maxScale = selected.kind === 'plane' ? 300 : 80;
+              const pct = Math.min(100, Math.max(4, Math.round((speedKmh / maxScale) * 100)));
+              const location =
+                liveTelemetry?.location ??
+                (selected.kind === 'vehicle' ? selected.neighborhood : 'Chennai Corridor');
+              return (
+                <div className="ride-telemetry">
+                  <div className="ride-speed-row">
+                    <span className="ride-speed-val">{speedKmh} KM/H</span>
+                    <div className="speed-bar-track">
+                      <div className="speed-bar-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                  <div className="ride-location">
+                    📍 {location}
+                    {liveTelemetry?.detail ? ` · ${liveTelemetry.detail}` : ''}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
 
@@ -747,6 +811,61 @@ export function HudOverlay({
           </div>
 
           <div className="bottom-center">
+            {tourActive && (
+              <div
+                className={`tour-banner${tourPaused ? ' paused' : ''}`}
+                aria-label="Chennai Tour Guide"
+              >
+                <div className="tour-banner-top">
+                  <span className="tour-kicker">
+                    CHENNAI TOUR · {tourIndex + 1} / {tourStopCount}
+                    {tourLandmarkName ? ` · ${tourLandmarkName}` : ''}
+                  </span>
+                  <div className="tour-banner-controls">
+                    <button
+                      type="button"
+                      className="tour-ctrl-btn"
+                      onClick={onTourPrev}
+                      aria-label="Previous stop"
+                      title="Previous stop"
+                    >
+                      ‹
+                    </button>
+                    <button
+                      type="button"
+                      className="tour-ctrl-btn"
+                      onClick={onTourTogglePause}
+                      aria-label={tourPaused ? 'Resume tour' : 'Pause tour'}
+                      title={tourPaused ? 'Resume tour' : 'Pause tour'}
+                    >
+                      {tourPaused ? '▶' : '⏸'}
+                    </button>
+                    <button
+                      type="button"
+                      className="tour-ctrl-btn"
+                      onClick={onTourNext}
+                      aria-label="Next stop"
+                      title="Next stop"
+                    >
+                      ›
+                    </button>
+                    <button
+                      type="button"
+                      className="tour-ctrl-btn"
+                      onClick={onStopTour}
+                      aria-label="Exit tour"
+                      title="Exit tour"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+                <div className="tour-caption">{tourCaption}</div>
+                <div className="welcome-progress-track">
+                  <div key={tourIndex} className="tour-progress-bar" />
+                </div>
+              </div>
+            )}
             <button
               type="button"
               className="explore-main-pill"
@@ -806,6 +925,15 @@ export function HudOverlay({
           title="Toggle Glass Globe (G)"
         >
           🌐
+        </button>
+        <button
+          type="button"
+          className={`quick-tool-btn${captureStatus === 'saved' ? ' saved' : ''}`}
+          onClick={onCapturePostcard}
+          title="Save Singara Chennai Postcard (PNG)"
+          aria-label="Save Singara Chennai Postcard"
+        >
+          {captureStatus === 'saved' ? '✓' : '📷'}
         </button>
       </div>
 
