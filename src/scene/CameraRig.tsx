@@ -22,7 +22,21 @@ export function CameraRig({
   onFollowStop,
 }: CameraRigProps) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
-  const { camera } = useThree();
+  const { camera, size } = useThree();
+
+  // Widen vertical FOV on narrow portrait viewports so the full glass globe fits cleanly
+  useEffect(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    const aspect = size.width / Math.max(1, size.height);
+    const nextFov =
+      aspect < 0.95
+        ? THREE.MathUtils.clamp(40 / Math.pow(aspect, 0.36), 40, 58)
+        : 40;
+    if (Math.abs(camera.fov - nextFov) > 0.1) {
+      camera.fov = nextFov;
+      camera.updateProjectionMatrix();
+    }
+  }, [camera, size.width, size.height]);
 
   const keysRef = useRef<Set<string>>(new Set());
   const flyRef = useRef<{
@@ -230,6 +244,9 @@ export function CameraRig({
       maxDistance={215}
       minPolarAngle={0.22}
       maxPolarAngle={Math.PI / 2.02}
+      rotateSpeed={0.85}
+      zoomSpeed={0.95}
+      touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
       onStart={() => {
         // User dragging cancels active flyTo smoothly
         flyRef.current.active = false;

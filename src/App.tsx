@@ -38,6 +38,11 @@ export function App() {
   const [audioZone, setAudioZone] = useState<AudioZoneName>('Chennai');
 
   const [exploreMode, setExploreMode] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(max-width: 768px), (pointer: coarse)').matches
+      : false
+  );
   const [selected, setSelected] = useState<SelectedEntity | null>(null);
   const [followedEntityId, setFollowedEntityId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] =
@@ -80,10 +85,22 @@ export function App() {
 
   const isNightPhase = timeOfDay < 5.75 || timeOfDay >= 18.6;
 
-  // Sync body class for Day/Night CSS styling
+  // Sync body class and mobile theme-color meta for Day/Night CSS styling
   useEffect(() => {
     document.body.classList.toggle('night', isNightPhase);
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', isNightPhase ? '#0c1528' : '#cfe4f5');
+    }
   }, [isNightPhase]);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 768px), (pointer: coarse)');
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
 
   // Periodically refresh HUD telemetry & animated timeOfDay
   useEffect(() => {
@@ -251,11 +268,12 @@ export function App() {
           dragStateRef.current.moved = false;
         }}
         onPointerMove={(e) => {
+          const dragThreshold = e.pointerType === 'touch' ? 14 : 6;
           if (
             Math.hypot(
               e.clientX - dragStateRef.current.downX,
               e.clientY - dragStateRef.current.downY
-            ) >= 6
+            ) >= dragThreshold
           ) {
             dragStateRef.current.moved = true;
           }
@@ -263,9 +281,10 @@ export function App() {
       >
         <Canvas
           shadows
-          dpr={[1, 2]}
+          dpr={isMobile ? [1, 1.5] : [1, 2]}
           gl={{
             antialias: true,
+            powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.05,
           }}

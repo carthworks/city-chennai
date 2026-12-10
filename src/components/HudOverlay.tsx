@@ -702,10 +702,14 @@ export function HudOverlay({
               </span>
               <span>{exploreMode ? 'v' : '^'}</span>
             </button>
-            <div className="controls-hint">
+            <div className="controls-hint desktop-only">
               DRAG &middot; ORBIT / WASD &middot; ROAM / CLICK &middot; PLACES
               &amp; CARS / F &middot; RIDE ALONG / G &middot; GLOBE / N &middot;
               DAY-NIGHT / M &middot; RAIN
+            </div>
+            <div className="controls-hint mobile-only">
+              1-FINGER ORBIT &middot; PINCH ZOOM &middot; 2-FINGER PAN &middot;
+              TAP PINS &amp; CARS
             </div>
           </div>
 
@@ -764,6 +768,7 @@ export function HudOverlay({
             onClick={(e) => e.stopPropagation()}
             onMouseEnter={() => setWelcomePaused(true)}
             onMouseLeave={() => setWelcomePaused(false)}
+            onTouchStart={() => setWelcomePaused(true)}
           >
             <div className="welcome-top-row">
               <span className="welcome-kicker">
@@ -792,8 +797,8 @@ export function HudOverlay({
               <div className="howto-step">
                 <span className="howto-num">1</span>
                 <div>
-                  <strong>Navigate:</strong> Drag to orbit, scroll to zoom,{' '}
-                  <span className="kbd">WASD</span> to roam,{' '}
+                  <strong>Navigate:</strong> Drag or swipe to orbit, scroll or
+                  pinch to zoom, <span className="kbd">WASD</span> to roam,{' '}
                   <span className="kbd">G</span> for Glass Globe.
                 </div>
               </div>
