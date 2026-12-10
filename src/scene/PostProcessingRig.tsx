@@ -168,6 +168,28 @@ export function PostProcessingRig({
     };
   }, [pipeline]);
 
+  useEffect(() => {
+    let lastReport = 0;
+    const prevAfter = scene.onAfterRender;
+    scene.onAfterRender = function (renderer, sc, cam, geometry, material, group) {
+      if (typeof prevAfter === 'function') {
+        prevAfter.call(this, renderer, sc, cam, geometry, material, group);
+      }
+      const now = performance.now();
+      if (now - lastReport > 450) {
+        lastReport = now;
+        (window as unknown as Record<string, unknown>).__chennaiPerf = {
+          drawCalls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+          geometries: renderer.info.memory.geometries,
+        };
+      }
+    };
+    return () => {
+      scene.onAfterRender = prevAfter;
+    };
+  }, [scene]);
+
   useFrame(({ gl: renderer, scene: sc, camera: cam }) => {
     if (!bloomEnabled && !tiltShiftEnabled) {
       renderer.render(sc, cam);

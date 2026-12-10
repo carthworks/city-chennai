@@ -185,12 +185,10 @@ export function TrafficSimulation({
     };
   }, []);
 
-  const metroCarRefs = useRef<(THREE.Group | null)[][]>([
-    [null, null, null, null],
-    [null, null, null, null],
-    [null, null, null, null],
-    [null, null, null, null],
-  ]);
+  const metroUpperRef = useRef<THREE.InstancedMesh>(null);
+  const metroWinRef = useRef<THREE.InstancedMesh>(null);
+  const metroSkirtRef = useRef<THREE.InstancedMesh>(null);
+  const metroHeadlightRef = useRef<THREE.InstancedMesh>(null);
 
   const metroStatesRef = useRef([
     {
@@ -478,6 +476,32 @@ export function TrafficSimulation({
         pedUmbrellaCanopyRef.current.instanceColor.needsUpdate = true;
       }
     }
+    if (metroSkirtRef.current) {
+      const c = new THREE.Color();
+      metroStatesRef.current.forEach((m, idx) => {
+        c.setHex(m.line === 'Blue Line' ? 0x1e5fa8 : 0x2c8a5b);
+        for (let k = 0; k < 4; k++) {
+          metroSkirtRef.current!.setColorAt(idx * 4 + k, c);
+        }
+      });
+      if (metroSkirtRef.current.instanceColor) {
+        metroSkirtRef.current.instanceColor.needsUpdate = true;
+      }
+    }
+
+    // Ensure animated clickable InstancedMeshes never skip raycast hits due to origin-only bounding spheres
+    const citySphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 85);
+    [
+      autoBodyRef.current,
+      sedanBodyRef.current,
+      hatchBodyRef.current,
+      busBodyRef.current,
+      metroUpperRef.current,
+      metroWinRef.current,
+      metroSkirtRef.current,
+    ].forEach((m) => {
+      if (m) m.boundingSphere = citySphere;
+    });
   }, [byType, pedestrians]);
 
   // Expose live lookup & stats to CameraRig / App
@@ -540,6 +564,9 @@ export function TrafficSimulation({
   }, []);
   const planePoint = useMemo(() => new THREE.Vector3(), []);
   const planeTangent = useMemo(() => new THREE.Vector3(), []);
+  const metroPt = useMemo(() => new THREE.Vector3(), []);
+  const metroTan = useMemo(() => new THREE.Vector3(), []);
+  const metroDummy = useMemo(() => new THREE.Object3D(), []);
 
   useFrame(({ clock }, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -843,9 +870,6 @@ export function TrafficSimulation({
     }
 
     // Update 4 Articulated CMRL Metro Trains along curved Blue & Green splines
-    const metroPt = new THREE.Vector3();
-    const metroTan = new THREE.Vector3();
-
     metroStatesRef.current.forEach((m, idx) => {
       const isBlue = m.line === 'Blue Line';
       const curve = isBlue ? metroCurves.blue : metroCurves.green;
@@ -901,13 +925,38 @@ export function TrafficSimulation({
           m.worldPos.set(px, py, pz);
         }
 
-        const carGrp = metroCarRefs.current[idx]?.[c];
-        if (carGrp) {
-          carGrp.position.set(px, py, pz);
-          carGrp.rotation.y = Math.atan2(metroTan.x * m.dir, metroTan.z * m.dir);
+        const yaw = Math.atan2(metroTan.x * m.dir, metroTan.z * m.dir);
+        const instIdx = idx * 4 + c;
+
+        metroDummy.position.set(px, py + 0.14, pz);
+        metroDummy.rotation.set(0, yaw, 0);
+        metroDummy.scale.setScalar(1);
+        metroDummy.updateMatrix();
+        metroUpperRef.current?.setMatrixAt(instIdx, metroDummy.matrix);
+
+        metroDummy.position.set(px, py + 0.06, pz);
+        metroDummy.updateMatrix();
+        metroWinRef.current?.setMatrixAt(instIdx, metroDummy.matrix);
+
+        metroDummy.position.set(px, py - 0.09, pz);
+        metroDummy.updateMatrix();
+        metroSkirtRef.current?.setMatrixAt(instIdx, metroDummy.matrix);
+
+        if (c === 0) {
+          metroDummy.position.set(
+            px + Math.sin(yaw) * 0.76,
+            py - 0.05,
+            pz + Math.cos(yaw) * 0.76
+          );
+          metroDummy.updateMatrix();
+          metroHeadlightRef.current?.setMatrixAt(idx, metroDummy.matrix);
         }
       }
     });
+    markDirty(metroUpperRef.current);
+    markDirty(metroWinRef.current);
+    markDirty(metroSkirtRef.current);
+    markDirty(metroHeadlightRef.current);
 
     // Update Tambaram Airport Aeroplane along closed 3D flight spline
     const ps = planeStateRef.current;
@@ -1105,9 +1154,10 @@ export function TrafficSimulation({
     });
   };
 
-  const handleMetroClick = (idx: number) => (e: ThreeEvent<MouseEvent>) => {
+  const handleMetroClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (dragStateRef.current.moved) return;
+    if (dragStateRef.current.moved || e.instanceId === undefined) return;
+    const idx = Math.floor(e.instanceId / 4);
     const m = metroStatesRef.current[idx];
     if (!m) return;
     onSelectEntity({
@@ -1286,42 +1336,42 @@ export function TrafficSimulation({
         </group>
       ))}
 
-      {/* 4 ARTICULATED CURVED CMRL METRO TRAINS (4 sleek coaches per train) */}
-      {metroStatesRef.current.map((m, idx) => {
-        const accentHex = m.line === 'Blue Line' ? 0x1e5fa8 : 0x2c8a5b;
-        return (
-          <group key={m.id}>
-            {[0, 1, 2, 3].map((cIdx) => (
-              <group
-                key={cIdx}
-                ref={(el) => {
-                  if (metroCarRefs.current[idx]) {
-                    metroCarRefs.current[idx][cIdx] = el;
-                  }
-                }}
-                onClick={handleMetroClick(idx)}
-                {...pointerCursor}
-              >
-                {/* Crisp white upper coach body */}
-                <InkBox args={[0.66, 0.3, 1.48]} position={[0, 0.14, 0]} color={0xf7f5ef} />
-                {/* Dark continuous window band */}
-                <InkBox
-                  args={[0.68, 0.16, 1.38]}
-                  position={[0, 0.06, 0]}
-                  material={BUILDING_MATERIALS.trainCoachWin}
-                />
-                {/* Blue / Green Line lower skirt stripe */}
-                <InkBox args={[0.66, 0.14, 1.48]} position={[0, -0.09, 0]} color={accentHex} />
-                {cIdx === 0 && (
-                  <mesh position={[0, -0.05, 0.76]} material={HEADLIGHT_MAT}>
-                    <boxGeometry args={[0.42, 0.1, 0.04]} />
-                  </mesh>
-                )}
-              </group>
-            ))}
-          </group>
-        );
-      })}
+      {/* 4 ARTICULATED CURVED CMRL METRO TRAINS (16 coaches batched into 4 InstancedMeshes) */}
+      <instancedMesh
+        ref={metroUpperRef}
+        args={[undefined, undefined, 16]}
+        frustumCulled={false}
+        castShadow
+        onClick={handleMetroClick}
+        {...pointerCursor}
+      >
+        <boxGeometry args={[0.66, 0.3, 1.48]} />
+        <meshStandardMaterial color={0xf7f5ef} roughness={0.75} metalness={0.04} />
+      </instancedMesh>
+      <instancedMesh
+        ref={metroWinRef}
+        args={[undefined, BUILDING_MATERIALS.trainCoachWin, 16]}
+        frustumCulled={false}
+        castShadow
+        onClick={handleMetroClick}
+        {...pointerCursor}
+      >
+        <boxGeometry args={[0.68, 0.16, 1.38]} />
+      </instancedMesh>
+      <instancedMesh
+        ref={metroSkirtRef}
+        args={[undefined, undefined, 16]}
+        frustumCulled={false}
+        castShadow
+        onClick={handleMetroClick}
+        {...pointerCursor}
+      >
+        <boxGeometry args={[0.66, 0.14, 1.48]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.78} metalness={0.04} />
+      </instancedMesh>
+      <instancedMesh ref={metroHeadlightRef} args={[undefined, HEADLIGHT_MAT, 4]}>
+        <boxGeometry args={[0.42, 0.1, 0.04]} />
+      </instancedMesh>
 
       {/* TAMBARAM AIRPORT AEROPLANE */}
       <group ref={planeRef} onClick={handlePlaneClick} {...pointerCursor}>

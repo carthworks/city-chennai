@@ -173,6 +173,29 @@ interface CityDioramaProps {
   monsoonFactorRef: React.MutableRefObject<number>;
 }
 
+const CLOUD_LOBES: { pos: [number, number, number]; radius: number }[] = [
+  { pos: [0, 0, 0], radius: 1.8 },
+  { pos: [1.5, -0.2, 0.3], radius: 1.35 },
+  { pos: [-1.4, -0.3, -0.2], radius: 1.25 },
+  { pos: [0.4, 0.55, -0.15], radius: 1.15 },
+];
+
+const RIVER_BOAT_PARTS: {
+  pos: [number, number, number];
+  size: [number, number, number];
+  colorKey: 'hullColor' | 'accentColor' | 'oar';
+}[] = [
+  { pos: [0, 0.04, 0], size: [0.32, 0.12, 0.92], colorKey: 'hullColor' },
+  { pos: [0, 0.12, -0.08], size: [0.24, 0.06, 0.32], colorKey: 'accentColor' },
+  { pos: [0.18, 0.09, 0], size: [0.04, 0.04, 0.72], colorKey: 'oar' },
+];
+
+interface DioramaStaticBoxSpec {
+  pos: [number, number, number];
+  size: [number, number, number];
+  color: number | string;
+}
+
 export function CityDiorama({
   nightFactorRef,
   monsoonFactorRef,
@@ -181,10 +204,17 @@ export function CityDiorama({
   const adyarRef = useRef<THREE.Mesh>(null);
   const adyarMouthRef = useRef<THREE.Mesh>(null);
   const floaterRef = useRef<THREE.Group>(null);
-  const cloudRefs = useRef<(THREE.Group | null)[]>([]);
-  const riverBoatRefs = useRef<(THREE.Group | null)[]>([]);
   const sleeperInstRef = useRef<THREE.InstancedMesh>(null);
   const roadDashInstRef = useRef<THREE.InstancedMesh>(null);
+  const roadSegInstRef = useRef<THREE.InstancedMesh>(null);
+  const bridgeRoadInstRef = useRef<THREE.InstancedMesh>(null);
+  const bridgeStructInstRef = useRef<THREE.InstancedMesh>(null);
+  const metroPierColInstRef = useRef<THREE.InstancedMesh>(null);
+  const metroPierCapInstRef = useRef<THREE.InstancedMesh>(null);
+  const railSteelInstRef = useRef<THREE.InstancedMesh>(null);
+  const dioramaStaticBoxRef = useRef<THREE.InstancedMesh>(null);
+  const cloudInstRef = useRef<THREE.InstancedMesh>(null);
+  const riverBoatBoxInstRef = useRef<THREE.InstancedMesh>(null);
   const reedInstRef = useRef<THREE.InstancedMesh>(null);
   const lilyPadInstRef = useRef<THREE.InstancedMesh>(null);
   const lotusBudInstRef = useRef<THREE.InstancedMesh>(null);
@@ -413,6 +443,149 @@ export function CityDiorama({
     mesh.instanceMatrix.needsUpdate = true;
   }, []);
 
+  // Batched static diorama boxes, road pavements, bridges, railway steel & metro piers
+  const bridgeSpecs = useMemo(
+    () => RIVER_BRIDGES.filter((br) => br.id !== 'cooum_marina'),
+    []
+  );
+  const metroPiers = useMemo(() => {
+    const list: { x: number; y: number; z: number; yaw: number }[] = [];
+    for (const p of metroAssets.blue.piers) list.push(p);
+    for (const p of metroAssets.green.piers) list.push(p);
+    return list;
+  }, [metroAssets]);
+  const dioramaStaticBoxes = useMemo<DioramaStaticBoxSpec[]>(() => {
+    const list: DioramaStaticBoxSpec[] = [];
+    // Sand & wet shore bands
+    for (const seg of SAND_SEGMENTS) {
+      list.push({ pos: [30.7, 0.02, seg.cz], size: [8.4, 0.04, seg.len], color: PALETTE.sand });
+      list.push({ pos: [34.6, 0.025, seg.cz], size: [1.0, 0.045, seg.len], color: PALETTE.sandWet });
+    }
+    // Riverbeds & embankment stone curbs
+    list.push({ pos: [-3.3, 0.018, -18.5], size: [76.6, 0.036, 4.1], color: 0xb7c29f });
+    list.push({ pos: [-4.5, 0.065, -18.5 - 1.7], size: [74.2, 0.08, 0.22], color: 0xc5bdac });
+    list.push({ pos: [-4.5, 0.065, -18.5 + 1.7], size: [74.2, 0.08, 0.22], color: 0xc5bdac });
+    list.push({ pos: [-3.3, 0.018, 18.8], size: [76.6, 0.036, 5.1], color: 0xb7c29f });
+    list.push({ pos: [-4.5, 0.065, 18.8 - 2.14], size: [74.2, 0.08, 0.24], color: 0xc5bdac });
+    list.push({ pos: [-4.5, 0.065, 18.8 + 2.14], size: [74.2, 0.08, 0.24], color: 0xc5bdac });
+    // Railway ballast & dark tunnel mouths
+    list.push({ pos: [-5.0, 0.035, -33.0], size: [68, 0.04, 5.2], color: 0xc5b8a4 });
+    list.push({ pos: [-38.2 + 2.92, 1.25, -33.0], size: [0.16, 2.1, 4.5], color: 0x1b1d22 });
+    list.push({ pos: [28.0 - 2.92, 1.25, -33.0], size: [0.16, 2.1, 4.5], color: 0x1b1d22 });
+    return list;
+  }, []);
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+
+    if (roadSegInstRef.current) {
+      roadSegments.forEach((seg, idx) => {
+        dummy.position.set(seg.cx, 0.045, seg.cz);
+        dummy.rotation.set(0, seg.angle, 0);
+        dummy.scale.set(2.6, 0.03, seg.len + 2.4);
+        dummy.updateMatrix();
+        roadSegInstRef.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      roadSegInstRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (bridgeRoadInstRef.current && bridgeStructInstRef.current) {
+      let structIdx = 0;
+      bridgeSpecs.forEach((br, idx) => {
+        dummy.position.set(br.x, 0.2, br.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(2.6, 0.02, br.length);
+        dummy.updateMatrix();
+        bridgeRoadInstRef.current!.setMatrixAt(idx, dummy.matrix);
+
+        // Bridge deck base + two side parapets
+        dummy.position.set(br.x, 0.12, br.z);
+        dummy.scale.set(3.2, 0.14, br.length);
+        dummy.updateMatrix();
+        bridgeStructInstRef.current!.setMatrixAt(structIdx, dummy.matrix);
+        color.setHex(0xd9d1c0);
+        bridgeStructInstRef.current!.setColorAt(structIdx++, color);
+
+        for (const px of [-1.48, 1.48]) {
+          dummy.position.set(br.x + px, 0.28, br.z);
+          dummy.scale.set(0.18, 0.26, br.length);
+          dummy.updateMatrix();
+          bridgeStructInstRef.current!.setMatrixAt(structIdx, dummy.matrix);
+          color.setHex(0xf2ece0);
+          bridgeStructInstRef.current!.setColorAt(structIdx++, color);
+        }
+      });
+      bridgeRoadInstRef.current.instanceMatrix.needsUpdate = true;
+      bridgeStructInstRef.current.instanceMatrix.needsUpdate = true;
+      if (bridgeStructInstRef.current.instanceColor) {
+        bridgeStructInstRef.current.instanceColor.needsUpdate = true;
+      }
+    }
+
+    if (metroPierColInstRef.current && metroPierCapInstRef.current) {
+      metroPiers.forEach((p, idx) => {
+        const colH = p.y - 0.16;
+        dummy.position.set(p.x, colH * 0.5, p.z);
+        dummy.rotation.set(0, p.yaw, 0);
+        dummy.scale.set(1, colH, 1);
+        dummy.updateMatrix();
+        metroPierColInstRef.current!.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(p.x, p.y - 0.22, p.z);
+        dummy.scale.set(1.65, 0.24, 0.56);
+        dummy.updateMatrix();
+        metroPierCapInstRef.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      metroPierColInstRef.current.instanceMatrix.needsUpdate = true;
+      metroPierCapInstRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (railSteelInstRef.current) {
+      [-34.58, -33.82, -32.18, -31.42].forEach((rz, idx) => {
+        dummy.position.set(-5.0, 0.12, rz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(67, 0.08, 0.09);
+        dummy.updateMatrix();
+        railSteelInstRef.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      railSteelInstRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (dioramaStaticBoxRef.current) {
+      dioramaStaticBoxes.forEach((box, idx) => {
+        dummy.position.set(...box.pos);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(...box.size);
+        dummy.updateMatrix();
+        dioramaStaticBoxRef.current!.setMatrixAt(idx, dummy.matrix);
+        color.set(box.color);
+        dioramaStaticBoxRef.current!.setColorAt(idx, color);
+      });
+      dioramaStaticBoxRef.current.instanceMatrix.needsUpdate = true;
+      if (dioramaStaticBoxRef.current.instanceColor) {
+        dioramaStaticBoxRef.current.instanceColor.needsUpdate = true;
+      }
+    }
+
+    if (riverBoatBoxInstRef.current) {
+      let boatIdx = 0;
+      RIVER_BOAT_SPECS.forEach((b) => {
+        RIVER_BOAT_PARTS.forEach((part) => {
+          color.setHex(part.colorKey === 'oar' ? 0xd9cbb8 : b[part.colorKey]);
+          riverBoatBoxInstRef.current!.setColorAt(boatIdx++, color);
+        });
+      });
+      if (riverBoatBoxInstRef.current.instanceColor) {
+        riverBoatBoxInstRef.current.instanceColor.needsUpdate = true;
+      }
+    }
+  }, [roadSegments, bridgeSpecs, metroPiers, dioramaStaticBoxes]);
+
+  const grpDummy = useMemo(() => new THREE.Object3D(), []);
+  const partDummy = useMemo(() => new THREE.Object3D(), []);
+  const composedMat = useMemo(() => new THREE.Matrix4(), []);
+
   // Tapered earth frustum edges for diorama underside
   const earthGeo = useMemo(
     () => new THREE.CylinderGeometry(59.35, 51.8, 3.8, 4),
@@ -441,13 +614,34 @@ export function CityDiorama({
     waterColorTmp.copy(RIVER_DAY_COLOR).lerp(RIVER_NIGHT_COLOR, nf * 0.78);
     waterColorTmp.lerp(RIVER_MONSOON_COLOR, mf * 0.58);
 
-    RIVER_BOAT_SPECS.forEach((_, idx) => {
-      const grp = riverBoatRefs.current[idx];
-      if (!grp) return;
-      grp.position.y = 0.062 + Math.sin(t * 2.1 + idx * 1.4) * 0.016;
-      grp.rotation.z = Math.sin(t * 1.7 + idx * 0.9) * 0.045;
-      grp.rotation.x = Math.cos(t * 1.5 + idx) * 0.025;
-    });
+    if (riverBoatBoxInstRef.current) {
+      let boatPartIdx = 0;
+      RIVER_BOAT_SPECS.forEach((b, idx) => {
+        grpDummy.position.set(
+          b.x,
+          0.062 + Math.sin(t * 2.1 + idx * 1.4) * 0.016,
+          b.z
+        );
+        grpDummy.rotation.set(
+          Math.cos(t * 1.5 + idx) * 0.025,
+          b.yaw,
+          Math.sin(t * 1.7 + idx * 0.9) * 0.045,
+          'YXZ'
+        );
+        grpDummy.scale.setScalar(1);
+        grpDummy.updateMatrix();
+
+        RIVER_BOAT_PARTS.forEach((part) => {
+          partDummy.position.set(...part.pos);
+          partDummy.rotation.set(0, 0, 0);
+          partDummy.scale.set(...part.size);
+          partDummy.updateMatrix();
+          composedMat.copy(grpDummy.matrix).multiply(partDummy.matrix);
+          riverBoatBoxInstRef.current!.setMatrixAt(boatPartIdx++, composedMat);
+        });
+      });
+      riverBoatBoxInstRef.current.instanceMatrix.needsUpdate = true;
+    }
 
     if (cooumRef.current) {
       const mat = cooumRef.current.material as THREE.MeshStandardMaterial;
@@ -469,20 +663,33 @@ export function CityDiorama({
       floaterRef.current.rotation.y = t * 0.35;
     }
 
-    CLOUDS.forEach((c, idx) => {
-      const g = cloudRefs.current[idx];
-      if (!g) return;
-      const span = 72;
-      const offset = ((c.baseX + 36 + cloudTravelRef.current * c.speed) % span) - 36;
-      g.position.x = offset;
-      g.position.y = c.y + Math.sin(t * 0.8 + idx) * 0.25;
-      if (c.monsoonOnly) {
-        g.visible = mf > 0.02;
-        g.scale.setScalar(Math.max(0.001, c.scale * mf));
-      } else {
-        g.scale.setScalar(c.scale * (1 + mf * 0.16));
-      }
-    });
+    if (cloudInstRef.current) {
+      let cloudIdx = 0;
+      CLOUDS.forEach((c, idx) => {
+        const span = 72;
+        const offset = ((c.baseX + 36 + cloudTravelRef.current * c.speed) % span) - 36;
+        const sc = c.monsoonOnly
+          ? mf > 0.02
+            ? Math.max(0.001, c.scale * mf)
+            : 0
+          : c.scale * (1 + mf * 0.16);
+
+        grpDummy.position.set(offset, c.y + Math.sin(t * 0.8 + idx) * 0.25, c.z);
+        grpDummy.rotation.set(0, 0, 0);
+        grpDummy.scale.setScalar(sc);
+        grpDummy.updateMatrix();
+
+        CLOUD_LOBES.forEach((lobe) => {
+          partDummy.position.set(...lobe.pos);
+          partDummy.rotation.set(0, 0, 0);
+          partDummy.scale.setScalar(lobe.radius);
+          partDummy.updateMatrix();
+          composedMat.copy(grpDummy.matrix).multiply(partDummy.matrix);
+          cloudInstRef.current!.setMatrixAt(cloudIdx++, composedMat);
+        });
+      });
+      cloudInstRef.current.instanceMatrix.needsUpdate = true;
+    }
 
     CLOUD_MAT.emissive.copy(CLOUD_NIGHT_EMISSIVE);
     CLOUD_MAT.emissiveIntensity = nf * 0.28 * (1 - mf * 0.7);
@@ -515,25 +722,17 @@ export function CityDiorama({
         <lineSegments geometry={earthEdges} material={sharedInkLineMat} />
       </group>
 
-      {/* Marina & Elliot's Beach Golden Sand Segments (interrupted by Cooum & Adyar mouths) */}
-      {SAND_SEGMENTS.map((seg) => (
-        <group key={seg.key}>
-          <mesh position={[30.7, 0.02, seg.cz]} receiveShadow>
-            <boxGeometry args={[8.4, 0.04, seg.len]} />
-            <meshStandardMaterial color={PALETTE.sand} roughness={0.95} />
-          </mesh>
-          <mesh position={[34.6, 0.025, seg.cz]} receiveShadow>
-            <boxGeometry args={[1.0, 0.045, seg.len]} />
-            <meshStandardMaterial color={PALETTE.sandWet} roughness={0.82} />
-          </mesh>
-        </group>
-      ))}
+      {/* Static Diorama Colored Boxes (Sand, Riverbeds, Curbs, Rail Ballast, Tunnels) */}
+      <instancedMesh
+        ref={dioramaStaticBoxRef}
+        args={[undefined, undefined, dioramaStaticBoxes.length]}
+        receiveShadow
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.92} />
+      </instancedMesh>
 
-      {/* Cooum River (North-Central, West -> East into Bay of Bengal at z = -18.5) */}
-      <mesh position={[-3.3, 0.018, -18.5]} receiveShadow>
-        <boxGeometry args={[76.6, 0.036, 4.1]} />
-        <meshStandardMaterial color={0xb7c29f} roughness={0.95} />
-      </mesh>
+      {/* Cooum River Water (West -> East into Bay of Bengal at z = -18.5) */}
       <mesh ref={cooumRef} position={[-3.3, 0.03, -18.5]} receiveShadow>
         <boxGeometry args={[76.6, 0.04, 3.2]} />
         <meshStandardMaterial
@@ -545,19 +744,8 @@ export function CityDiorama({
           opacity={0.86}
         />
       </mesh>
-      {/* Stone embankment curbs along Cooum banks */}
-      {[-1.7, 1.7].map((dz, idx) => (
-        <mesh key={`cb_${idx}`} position={[-4.5, 0.065, -18.5 + dz]} receiveShadow>
-          <boxGeometry args={[74.2, 0.08, 0.22]} />
-          <meshStandardMaterial color={0xc5bdac} roughness={0.9} />
-        </mesh>
-      ))}
 
-      {/* Adyar River (South, West -> East into Bay of Bengal at z = +18.8) */}
-      <mesh position={[-3.3, 0.018, 18.8]} receiveShadow>
-        <boxGeometry args={[76.6, 0.036, 5.1]} />
-        <meshStandardMaterial color={0xb7c29f} roughness={0.95} />
-      </mesh>
+      {/* Adyar River Water (West -> East into Bay of Bengal at z = +18.8) */}
       <mesh ref={adyarRef} position={[-3.3, 0.03, 18.8]} receiveShadow>
         <boxGeometry args={[76.6, 0.04, 4.1]} />
         <meshStandardMaterial
@@ -569,13 +757,6 @@ export function CityDiorama({
           opacity={0.88}
         />
       </mesh>
-      {/* Stone embankment curbs along Adyar banks */}
-      {[-2.14, 2.14].map((dz, idx) => (
-        <mesh key={`ab_${idx}`} position={[-4.5, 0.065, 18.8 + dz]} receiveShadow>
-          <boxGeometry args={[74.2, 0.08, 0.24]} />
-          <meshStandardMaterial color={0xc5bdac} roughness={0.9} />
-        </mesh>
-      ))}
       {/* Adyar Estuary Mouth Flare */}
       <mesh ref={adyarMouthRef} position={[32.2, 0.03, 18.8]} receiveShadow>
         <boxGeometry args={[5.8, 0.04, 5.4]} />
@@ -602,34 +783,24 @@ export function CityDiorama({
         <meshStandardMaterial color={0xf472b6} roughness={0.5} />
       </instancedMesh>
 
-      {/* Traditional Chennai River Fishing Boats / Catamarans */}
-      {RIVER_BOAT_SPECS.map((b, idx) => (
-        <group
-          key={`rboat_${idx}`}
-          ref={(el) => {
-            riverBoatRefs.current[idx] = el;
-          }}
-          position={[b.x, 0.065, b.z]}
-          rotation={[0, b.yaw, 0]}
-        >
-          <InkBox args={[0.32, 0.12, 0.92]} position={[0, 0.04, 0]} color={b.hullColor} />
-          <InkBox args={[0.24, 0.06, 0.32]} position={[0, 0.12, -0.08]} color={b.accentColor} />
-          <InkBox args={[0.04, 0.04, 0.72]} position={[0.18, 0.09, 0]} color={0xd9cbb8} />
-        </group>
-      ))}
+      {/* Traditional Chennai River Fishing Boats / Catamarans (Instanced) */}
+      <instancedMesh
+        ref={riverBoatBoxInstRef}
+        args={[undefined, undefined, RIVER_BOAT_SPECS.length * RIVER_BOAT_PARTS.length]}
+        castShadow
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.8} metalness={0.04} />
+      </instancedMesh>
 
-      {/* Paved Roads */}
-      {roadSegments.map((seg) => (
-        <group
-          key={seg.key}
-          position={[seg.cx, 0.045, seg.cz]}
-          rotation={[0, seg.angle, 0]}
-        >
-          <mesh receiveShadow material={ROAD_MAT}>
-            <boxGeometry args={[2.6, 0.03, seg.len + 2.4]} />
-          </mesh>
-        </group>
-      ))}
+      {/* Paved Roads (Instanced) */}
+      <instancedMesh
+        ref={roadSegInstRef}
+        args={[undefined, ROAD_MAT, roadSegments.length]}
+        receiveShadow
+      >
+        <boxGeometry args={[1, 1, 1]} />
+      </instancedMesh>
       {/* Crisp Uniform Dashed Road Markings */}
       <instancedMesh
         ref={roadDashInstRef}
@@ -639,17 +810,23 @@ export function CityDiorama({
         <meshStandardMaterial color={PALETTE.roadLine} roughness={0.85} />
       </instancedMesh>
 
-      {/* Raised Road Bridges over Cooum & Adyar Rivers (Napier Bridge rendered separately as Landmark #12) */}
-      {RIVER_BRIDGES.filter((br) => br.id !== 'cooum_marina').map((br) => (
-        <group key={br.id} position={[br.x, 0.12, br.z]}>
-          <InkBox args={[3.2, 0.14, br.length]} position={[0, 0, 0]} color={0xd9d1c0} />
-          <mesh position={[0, 0.08, 0]} receiveShadow material={ROAD_MAT}>
-            <boxGeometry args={[2.6, 0.02, br.length]} />
-          </mesh>
-          <InkBox args={[0.18, 0.26, br.length]} position={[-1.48, 0.16, 0]} color={0xf2ece0} />
-          <InkBox args={[0.18, 0.26, br.length]} position={[1.48, 0.16, 0]} color={0xf2ece0} />
-        </group>
-      ))}
+      {/* Raised Road Bridges over Cooum & Adyar Rivers (Instanced) */}
+      <instancedMesh
+        ref={bridgeRoadInstRef}
+        args={[undefined, ROAD_MAT, bridgeSpecs.length]}
+        receiveShadow
+      >
+        <boxGeometry args={[1, 1, 1]} />
+      </instancedMesh>
+      <instancedMesh
+        ref={bridgeStructInstRef}
+        args={[undefined, undefined, bridgeSpecs.length * 3]}
+        castShadow
+        receiveShadow
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.78} metalness={0.04} />
+      </instancedMesh>
 
       {/* Kathipara Roundabout Asphalt Ring (South-West) */}
       <mesh
@@ -668,12 +845,6 @@ export function CityDiorama({
         <meshStandardMaterial color={PALETTE.roadLine} roughness={0.9} />
       </mesh>
 
-      {/* North Chennai East-West Railway Corridor (z = -34.2 & -31.8) */}
-      <mesh position={[-5.0, 0.035, -33.0]} receiveShadow>
-        <boxGeometry args={[68, 0.04, 5.2]} />
-        <meshStandardMaterial color={0xc5b8a4} roughness={0.95} />
-      </mesh>
-
       {/* East-West Railway Sleepers */}
       <instancedMesh
         ref={sleeperInstRef}
@@ -684,13 +855,11 @@ export function CityDiorama({
         <meshStandardMaterial color={PALETTE.railSleeper} roughness={0.9} />
       </instancedMesh>
 
-      {/* Four continuous East-West steel rails */}
-      {[-34.58, -33.82, -32.18, -31.42].map((rz) => (
-        <mesh key={rz} position={[-5.0, 0.12, rz]} castShadow>
-          <boxGeometry args={[67, 0.08, 0.09]} />
-          <meshStandardMaterial color={PALETTE.railSteel} roughness={0.5} metalness={0.45} />
-        </mesh>
-      ))}
+      {/* Four continuous East-West steel rails (Instanced) */}
+      <instancedMesh ref={railSteelInstRef} args={[undefined, undefined, 4]} castShadow>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color={PALETTE.railSteel} roughness={0.5} metalness={0.45} />
+      </instancedMesh>
 
       {/* West & East Grassy Railway Tunnel Portals */}
       {[-38.2, 28.0].map((tx) => (
@@ -702,14 +871,10 @@ export function CityDiorama({
             rotation={[0, 0, Math.PI / 2]}
             color={PALETTE.grass}
           />
-          <mesh position={[tx < 0 ? 2.92 : -2.92, 1.25, 0]}>
-            <boxGeometry args={[0.16, 2.1, 4.5]} />
-            <meshStandardMaterial color={0x1b1d22} roughness={0.95} />
-          </mesh>
         </group>
       ))}
 
-      {/* CMRL BLUE LINE SWEPT CURVED METRO VIADUCT */}
+      {/* CMRL BLUE & GREEN LINE METRO VIADUCTS + SHARED INSTANCED PIERS */}
       <group>
         <mesh geometry={metroAssets.blue.deck} castShadow receiveShadow>
           <meshStandardMaterial color={0xd9d4c9} roughness={0.82} />
@@ -726,17 +891,6 @@ export function CityDiorama({
         <mesh geometry={metroAssets.blue.railR}>
           <meshStandardMaterial color={0x3a4048} roughness={0.6} />
         </mesh>
-        {metroAssets.blue.piers.map((p, idx) => (
-          <group key={idx} position={[p.x, 0, p.z]} rotation={[0, p.yaw, 0]}>
-            <InkCylinder
-              args={[0.26, 0.32, p.y - 0.16, 18]}
-              position={[0, (p.y - 0.16) * 0.5, 0]}
-              color={0xc9c3b8}
-            />
-            <InkBox args={[1.65, 0.24, 0.56]} position={[0, p.y - 0.22, 0]} color={0xd6d0c4} />
-          </group>
-        ))}
-        {/* Elevated Station Canopies on Blue Line */}
         {METRO_SPLINES.blue.stationsU.map((su) => {
           const pt = metroAssets.blue.curve.getPointAt(su);
           const tan = metroAssets.blue.curve.getTangentAt(su).setY(0).normalize();
@@ -750,7 +904,6 @@ export function CityDiorama({
         })}
       </group>
 
-      {/* CMRL GREEN LINE SWEPT CURVED METRO VIADUCT */}
       <group>
         <mesh geometry={metroAssets.green.deck} castShadow receiveShadow>
           <meshStandardMaterial color={0xd9d4c9} roughness={0.82} />
@@ -767,17 +920,6 @@ export function CityDiorama({
         <mesh geometry={metroAssets.green.railR}>
           <meshStandardMaterial color={0x3a4048} roughness={0.6} />
         </mesh>
-        {metroAssets.green.piers.map((p, idx) => (
-          <group key={idx} position={[p.x, 0, p.z]} rotation={[0, p.yaw, 0]}>
-            <InkCylinder
-              args={[0.26, 0.32, p.y - 0.16, 18]}
-              position={[0, (p.y - 0.16) * 0.5, 0]}
-              color={0xc9c3b8}
-            />
-            <InkBox args={[1.65, 0.24, 0.56]} position={[0, p.y - 0.22, 0]} color={0xd6d0c4} />
-          </group>
-        ))}
-        {/* Elevated Station Canopy on Green Line */}
         {METRO_SPLINES.green.stationsU.map((su) => {
           const pt = metroAssets.green.curve.getPointAt(su);
           const tan = metroAssets.green.curve.getTangentAt(su).setY(0).normalize();
@@ -791,30 +933,31 @@ export function CityDiorama({
         })}
       </group>
 
-      {/* Drifting Low-Poly Cloud Clusters (inside globe) */}
-      {CLOUDS.map((c, idx) => (
-        <group
-          key={c.id}
-          ref={(el) => {
-            cloudRefs.current[idx] = el;
-          }}
-          position={[c.baseX, c.y, c.z]}
-          scale={c.scale}
-        >
-          <mesh position={[0, 0, 0]} material={CLOUD_MAT}>
-            <dodecahedronGeometry args={[1.8, 1]} />
-          </mesh>
-          <mesh position={[1.5, -0.2, 0.3]} material={CLOUD_MAT}>
-            <dodecahedronGeometry args={[1.35, 1]} />
-          </mesh>
-          <mesh position={[-1.4, -0.3, -0.2]} material={CLOUD_MAT}>
-            <dodecahedronGeometry args={[1.25, 1]} />
-          </mesh>
-          <mesh position={[0.4, 0.55, -0.15]} material={CLOUD_MAT}>
-            <dodecahedronGeometry args={[1.15, 1]} />
-          </mesh>
-        </group>
-      ))}
+      {/* Shared Metro Viaduct Piers & Crossheads (Instanced) */}
+      <instancedMesh
+        ref={metroPierColInstRef}
+        args={[undefined, undefined, metroPiers.length]}
+        castShadow
+      >
+        <cylinderGeometry args={[0.26, 0.32, 1, 14]} />
+        <meshStandardMaterial color={0xc9c3b8} roughness={0.82} />
+      </instancedMesh>
+      <instancedMesh
+        ref={metroPierCapInstRef}
+        args={[undefined, undefined, metroPiers.length]}
+        castShadow
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color={0xd6d0c4} roughness={0.8} />
+      </instancedMesh>
+
+      {/* Drifting Low-Poly Cloud Clusters (Instanced inside globe) */}
+      <instancedMesh
+        ref={cloudInstRef}
+        args={[undefined, CLOUD_MAT, CLOUDS.length * CLOUD_LOBES.length]}
+      >
+        <dodecahedronGeometry args={[1, 1]} />
+      </instancedMesh>
 
       {/* Floating Geometric Marker Diamond off South-East Coast */}
       <group ref={floaterRef} position={[44, 4.2, 24]}>

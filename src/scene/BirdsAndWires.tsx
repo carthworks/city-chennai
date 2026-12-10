@@ -157,6 +157,54 @@ function createWingGeometry(side: -1 | 1): THREE.BufferGeometry {
   return geo;
 }
 
+function mergeIndexedGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  let totalVerts = 0;
+  let totalIndices = 0;
+  for (const g of geos) {
+    totalVerts += g.getAttribute('position').count;
+    totalIndices += g.getIndex() ? g.getIndex()!.count : g.getAttribute('position').count;
+  }
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const indices = new Uint32Array(totalIndices);
+
+  let vOff = 0;
+  let iOff = 0;
+  for (const g of geos) {
+    const pos = g.getAttribute('position');
+    const norm = g.getAttribute('normal');
+    const idxAttr = g.getIndex();
+    for (let i = 0; i < pos.count; i++) {
+      const dst = (vOff + i) * 3;
+      positions[dst] = pos.getX(i);
+      positions[dst + 1] = pos.getY(i);
+      positions[dst + 2] = pos.getZ(i);
+      if (norm) {
+        normals[dst] = norm.getX(i);
+        normals[dst + 1] = norm.getY(i);
+        normals[dst + 2] = norm.getZ(i);
+      }
+    }
+    if (idxAttr) {
+      for (let i = 0; i < idxAttr.count; i++) {
+        indices[iOff++] = idxAttr.getX(i) + vOff;
+      }
+    } else {
+      for (let i = 0; i < pos.count; i++) {
+        indices[iOff++] = vOff + i;
+      }
+    }
+    vOff += pos.count;
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setIndex(new THREE.BufferAttribute(indices, 1));
+  return merged;
+}
+
 /** Builds a fanned tail wedge BufferGeometry behind the bird in local -Z. */
 function createTailGeometry(): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
@@ -196,7 +244,7 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
 
   const {
     poles,
-    wireGeometries,
+    mergedWireGeo,
     perchedBirds,
     flyingBirds,
     egrets,
@@ -456,9 +504,12 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
       }
     });
 
+    const combinedWireGeo = mergeIndexedGeometries(wireGeos);
+    wireGeos.forEach((g) => g.dispose());
+
     return {
       poles: poleList,
-      wireGeometries: wireGeos,
+      mergedWireGeo: combinedWireGeo,
       perchedBirds: perched,
       flyingBirds: flyers,
       egrets: egretList,
@@ -475,16 +526,16 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
   const rightWingGeo = useMemo(() => createWingGeometry(1), []);
   const tailGeo = useMemo(() => createTailGeometry(), []);
 
-  // Dispose procedural tube, body, wing & tail geometries on unmount
+  // Dispose procedural wire, body, wing & tail geometries on unmount
   useEffect(() => {
     return () => {
-      wireGeometries.forEach((g) => g.dispose());
+      mergedWireGeo.dispose();
       flyBodyGeo.dispose();
       leftWingGeo.dispose();
       rightWingGeo.dispose();
       tailGeo.dispose();
     };
-  }, [wireGeometries, flyBodyGeo, leftWingGeo, rightWingGeo, tailGeo]);
+  }, [mergedWireGeo, flyBodyGeo, leftWingGeo, rightWingGeo, tailGeo]);
 
   // Populate static pole & crossarm instances + perched bird colors
   useEffect(() => {
@@ -768,12 +819,10 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
         <meshStandardMaterial color="#475569" roughness={0.75} metalness={0.25} />
       </instancedMesh>
 
-      {/* Sagging catenary power/telecom wires */}
-      {wireGeometries.map((geo, idx) => (
-        <mesh key={idx} geometry={geo}>
-          <meshStandardMaterial color="#1e293b" roughness={0.7} metalness={0.2} />
-        </mesh>
-      ))}
+      {/* Sagging catenary power/telecom wires (merged into 1 draw call) */}
+      <mesh geometry={mergedWireGeo}>
+        <meshStandardMaterial color="#1e293b" roughness={0.7} metalness={0.2} />
+      </mesh>
 
       {/* Perched birds (wire & rooftop + beaks) */}
       <instancedMesh ref={perchedBodyRef} args={[undefined, undefined, perchedBirds.length]} castShadow>
