@@ -138,7 +138,11 @@ function createWingGeometry(side: -1 | 1): THREE.BufferGeometry {
   return geo;
 }
 
-export const BirdsAndWires: React.FC = () => {
+interface BirdsAndWiresProps {
+  nightFactorRef: React.MutableRefObject<number>;
+}
+
+export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) => {
   const poleMeshRef = useRef<THREE.InstancedMesh>(null);
   const crossarmMeshRef = useRef<THREE.InstancedMesh>(null);
   const perchedBodyRef = useRef<THREE.InstancedMesh>(null);
@@ -435,14 +439,19 @@ export const BirdsAndWires: React.FC = () => {
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
+    const night = nightFactorRef.current;
+
+    // Perched wire/rooftop birds settle quietly as night falls
+    const wakefulness = Math.max(0.08, 1 - night * 0.92);
+    const hopFactor = Math.max(0, 1 - night * 1.3);
 
     // Animate perched birds: subtle head look-around and occasional tiny hop
     if (perchedBodyRef.current && perchedHeadRef.current) {
       for (let i = 0; i < perchedBirds.length; i++) {
         const b = perchedBirds[i];
         const hopPulse = Math.max(0, Math.sin(t * 1.4 + b.phase * 3.1) - 0.92) * 12.5;
-        const hopY = Math.sin(hopPulse * Math.PI) * (b.onWire ? 0.028 : 0.045);
-        const swayRoll = b.onWire ? Math.sin(t * 1.9 + b.phase) * 0.045 : 0;
+        const hopY = Math.sin(hopPulse * Math.PI) * (b.onWire ? 0.028 : 0.045) * hopFactor;
+        const swayRoll = b.onWire ? Math.sin(t * 1.9 + b.phase) * 0.045 * wakefulness : 0;
 
         bodyDummy.position.set(b.x, b.y + hopY, b.z);
         bodyDummy.rotation.set(0.18, b.baseYaw, swayRoll, 'YXZ');
@@ -451,7 +460,7 @@ export const BirdsAndWires: React.FC = () => {
         perchedBodyRef.current.setMatrixAt(i, bodyDummy.matrix);
 
         // Head slightly forward & upward with gentle scanning yaw
-        const lookYaw = b.baseYaw + Math.sin(t * b.turnSpeed + b.phase) * 0.48;
+        const lookYaw = b.baseYaw + Math.sin(t * b.turnSpeed + b.phase) * 0.48 * wakefulness;
         const forward = 0.085 * b.scale;
         headDummy.position.set(
           b.x + Math.sin(b.baseYaw) * forward,
@@ -467,47 +476,58 @@ export const BirdsAndWires: React.FC = () => {
       perchedHeadRef.current.instanceMatrix.needsUpdate = true;
     }
 
-    // Animate flying flocks inside Glass Globe with body-attached flapping wings
+    // Flying flocks smoothly descend & roost at dusk; hidden completely at night
+    const duskT = THREE.MathUtils.clamp((night - 0.35) / 0.37, 0, 1);
+    const flyFactor = 1 - duskT * duskT * (3 - 2 * duskT);
+    const flyingVisible = flyFactor > 0.01;
+
     if (flyBodyRef.current && flyLeftWingRef.current && flyRightWingRef.current) {
-      for (let i = 0; i < flyingBirds.length; i++) {
-        const f = flyingBirds[i];
-        const angle = f.phase + t * f.angularSpeed * f.direction;
-        const x = f.centerX + Math.cos(angle) * f.radiusX;
-        const z = f.centerZ + Math.sin(angle) * f.radiusZ;
-        const y = f.baseY + Math.sin(t * 0.95 + f.phase) * f.bobAmp;
+      flyBodyRef.current.visible = flyingVisible;
+      flyLeftWingRef.current.visible = flyingVisible;
+      flyRightWingRef.current.visible = flyingVisible;
 
-        // Instantaneous velocity vector for smooth heading & gentle bank into turns
-        const vx = -Math.sin(angle) * f.radiusX * f.direction;
-        const vz = Math.cos(angle) * f.radiusZ * f.direction;
-        const vy = Math.cos(t * 0.95 + f.phase) * f.bobAmp * 0.95;
-        const yaw = Math.atan2(vx, vz);
-        const horizSpeed = Math.hypot(vx, vz) || 1;
-        const pitch = -Math.atan2(vy * 0.35, horizSpeed);
-        const bank = -f.direction * 0.22;
+      if (flyingVisible) {
+        for (let i = 0; i < flyingBirds.length; i++) {
+          const f = flyingBirds[i];
+          const angle = f.phase + t * f.angularSpeed * f.direction;
+          const x = f.centerX + Math.cos(angle) * f.radiusX;
+          const z = f.centerZ + Math.sin(angle) * f.radiusZ;
+          const y =
+            f.baseY - (1 - flyFactor) * 4.5 + Math.sin(t * 0.95 + f.phase) * f.bobAmp;
 
-        // Alternate active flapping bursts with natural soaring glides
-        const glideEnvelope = 0.22 + 0.78 * Math.max(0, Math.sin(t * 0.65 + f.glideOffset));
-        const flapAngle =
-          Math.sin(t * f.flapSpeed + f.flapPhase) * (0.58 * glideEnvelope) + 0.08;
+          // Instantaneous velocity vector for smooth heading & gentle bank into turns
+          const vx = -Math.sin(angle) * f.radiusX * f.direction;
+          const vz = Math.cos(angle) * f.radiusZ * f.direction;
+          const vy = Math.cos(t * 0.95 + f.phase) * f.bobAmp * 0.95;
+          const yaw = Math.atan2(vx, vz);
+          const horizSpeed = Math.hypot(vx, vz) || 1;
+          const pitch = -Math.atan2(vy * 0.35, horizSpeed);
+          const bank = -f.direction * 0.22;
 
-        bodyDummy.position.set(x, y, z);
-        bodyDummy.rotation.set(pitch, yaw, bank, 'YXZ');
-        bodyDummy.scale.setScalar(f.scale);
-        bodyDummy.updateMatrix();
-        flyBodyRef.current.setMatrixAt(i, bodyDummy.matrix);
+          // Alternate active flapping bursts with natural soaring glides
+          const glideEnvelope = 0.22 + 0.78 * Math.max(0, Math.sin(t * 0.65 + f.glideOffset));
+          const flapAngle =
+            Math.sin(t * f.flapSpeed + f.flapPhase) * (0.58 * glideEnvelope) + 0.08;
 
-        // Attach wings directly in the bird's local shoulder space (zero drift/detachment)
-        localFlap.makeRotationZ(-flapAngle);
-        wingMatrix.copy(bodyDummy.matrix).multiply(localFlap);
-        flyLeftWingRef.current.setMatrixAt(i, wingMatrix);
+          bodyDummy.position.set(x, y, z);
+          bodyDummy.rotation.set(pitch, yaw, bank, 'YXZ');
+          bodyDummy.scale.setScalar(f.scale * flyFactor);
+          bodyDummy.updateMatrix();
+          flyBodyRef.current.setMatrixAt(i, bodyDummy.matrix);
 
-        localFlap.makeRotationZ(flapAngle);
-        wingMatrix.copy(bodyDummy.matrix).multiply(localFlap);
-        flyRightWingRef.current.setMatrixAt(i, wingMatrix);
+          // Attach wings directly in the bird's local shoulder space (zero drift/detachment)
+          localFlap.makeRotationZ(-flapAngle);
+          wingMatrix.copy(bodyDummy.matrix).multiply(localFlap);
+          flyLeftWingRef.current.setMatrixAt(i, wingMatrix);
+
+          localFlap.makeRotationZ(flapAngle);
+          wingMatrix.copy(bodyDummy.matrix).multiply(localFlap);
+          flyRightWingRef.current.setMatrixAt(i, wingMatrix);
+        }
+        flyBodyRef.current.instanceMatrix.needsUpdate = true;
+        flyLeftWingRef.current.instanceMatrix.needsUpdate = true;
+        flyRightWingRef.current.instanceMatrix.needsUpdate = true;
       }
-      flyBodyRef.current.instanceMatrix.needsUpdate = true;
-      flyLeftWingRef.current.instanceMatrix.needsUpdate = true;
-      flyRightWingRef.current.instanceMatrix.needsUpdate = true;
     }
   });
 

@@ -25,6 +25,7 @@ interface TrafficSimulationProps {
   simRegistryRef: React.MutableRefObject<SimRegistry>;
   dragStateRef: React.MutableRefObject<DragState>;
   monsoonFactorRef: React.MutableRefObject<number>;
+  nightFactorRef: React.MutableRefObject<number>;
   onSelectEntity: (entity: SelectedEntity) => void;
 }
 
@@ -40,6 +41,8 @@ interface VehicleAgent {
   color: THREE.Color;
   worldPos: THREE.Vector3;
   yaw: number;
+  nightThreshold: number;
+  activeScale: number;
 }
 
 interface PedAgent {
@@ -53,6 +56,7 @@ interface PedAgent {
   umbrellaColor: THREE.Color;
   umbrellaDelay: number;
   umbrellaTilt: number;
+  nightThreshold: number;
 }
 
 interface BuiltEdge {
@@ -120,6 +124,7 @@ export function TrafficSimulation({
   simRegistryRef,
   dragStateRef,
   monsoonFactorRef,
+  nightFactorRef,
   onSelectEntity,
 }: TrafficSimulationProps) {
   // Vehicle InstancedMesh refs
@@ -353,6 +358,12 @@ export function TrafficSimulation({
           baseSpeed = 3.7 + rand() * 0.9;
         }
 
+        const stayNight =
+          (type === 'auto' && i < 10) ||
+          (type === 'sedan' && i < 9) ||
+          (type === 'hatchback' && i < 8) ||
+          (type === 'bus' && i < 5);
+
         const agent: VehicleAgent = {
           id: `${type}-${i}`,
           label: `${prefix} #${String(i + 1).padStart(2, '0')}`,
@@ -365,6 +376,10 @@ export function TrafficSimulation({
           color: new THREE.Color(hex),
           worldPos: new THREE.Vector3(),
           yaw: 0,
+          nightThreshold: stayNight
+            ? 2.0
+            : 0.25 + (((i * 37) % 100) / 100) * 0.55,
+          activeScale: 1,
         };
         list.push(agent);
         grouped[type].push(agent);
@@ -405,6 +420,7 @@ export function TrafficSimulation({
         umbrellaColor: new THREE.Color(umbHex),
         umbrellaDelay: rand() * 0.38,
         umbrellaTilt: 0.06 + rand() * 0.12,
+        nightThreshold: i % 5 === 0 ? 2.0 : 0.2 + rand() * 0.6,
       });
     }
     return list;
@@ -466,8 +482,10 @@ export function TrafficSimulation({
       },
       getRandomVehicle: () => {
         if (vehicles.length === 0) return null;
-        const idx = Math.floor(Math.random() * vehicles.length);
-        const v = vehicles[idx];
+        const active = vehicles.filter((v) => v.activeScale > 0.25);
+        const pool = active.length > 0 ? active : vehicles;
+        const idx = Math.floor(Math.random() * pool.length);
+        const v = pool[idx];
         return {
           entityId: v.id,
           label: v.label,
@@ -492,6 +510,7 @@ export function TrafficSimulation({
     return o;
   }, []);
   const lightDummy = useMemo(() => new THREE.Object3D(), []);
+  const zeroMatrix = useMemo(() => new THREE.Matrix4().makeScale(0, 0, 0), []);
   const umbDummy = useMemo(() => {
     const o = new THREE.Object3D();
     o.rotation.order = 'YXZ';
@@ -503,10 +522,17 @@ export function TrafficSimulation({
   useFrame(({ clock }, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     const elapsed = clock.getElapsedTime();
+    const night = nightFactorRef.current;
 
-    // Group vehicles by edge for simple headway spacing
+    // Fade non-night vehicles smoothly into parks/depots at dusk; keep 32 active overnight
+    let activeVehicleCount = 0;
     const edgeOccupancy = new Map<number, VehicleAgent[]>();
     for (const v of vehicles) {
+      const fade = THREE.MathUtils.clamp((v.nightThreshold - night) / 0.14, 0, 1);
+      v.activeScale = fade * fade * (3 - 2 * fade);
+      if (v.activeScale > 0.1) activeVehicleCount++;
+      if (v.activeScale <= 0.05) continue;
+
       let arr = edgeOccupancy.get(v.edgeIdx);
       if (!arr) {
         arr = [];
@@ -519,6 +545,34 @@ export function TrafficSimulation({
     let totalWheelIdx = 0;
 
     for (const v of vehicles) {
+      if (v.activeScale <= 0.01) {
+        if (v.type === 'auto') {
+          autoBodyRef.current?.setMatrixAt(v.typeIndex, zeroMatrix);
+          autoRoofRef.current?.setMatrixAt(v.typeIndex, zeroMatrix);
+        } else if (v.type === 'sedan') {
+          sedanBodyRef.current?.setMatrixAt(v.typeIndex, zeroMatrix);
+          sedanCabinRef.current?.setMatrixAt(v.typeIndex, zeroMatrix);
+        } else if (v.type === 'hatchback') {
+          hatchBodyRef.current?.setMatrixAt(v.typeIndex, zeroMatrix);
+          hatchCabinRef.current?.setMatrixAt(v.typeIndex, zeroMatrix);
+        } else {
+          busBodyRef.current?.setMatrixAt(v.typeIndex, zeroMatrix);
+          busRoofRef.current?.setMatrixAt(v.typeIndex, zeroMatrix);
+        }
+
+        const wheelsToClear = v.type === 'auto' ? 3 : 4;
+        for (let w = 0; w < wheelsToClear; w++) {
+          wheelTireRef.current?.setMatrixAt(totalWheelIdx, zeroMatrix);
+          wheelHubRef.current?.setMatrixAt(totalWheelIdx, zeroMatrix);
+          totalWheelIdx++;
+        }
+
+        headlightRef.current?.setMatrixAt(totalLightIdx, zeroMatrix);
+        taillightRef.current?.setMatrixAt(totalLightIdx, zeroMatrix);
+        totalLightIdx++;
+        continue;
+      }
+
       const edge = edges[v.edgeIdx];
       // Check nearest vehicle ahead on the same edge
       let targetSpeed = v.baseSpeed;
@@ -578,12 +632,13 @@ export function TrafficSimulation({
 
       v.worldPos.set(px, 0.25, pz);
       v.yaw = yaw;
+      const vs = v.activeScale;
 
       // Update per-type chassis + cabin matrices (raised cleanly onto tires)
       if (v.type === 'auto') {
         dummy.position.set(px, 0.25, pz);
         dummy.rotation.set(0, yaw, 0);
-        dummy.scale.set(1, 1, 1);
+        dummy.scale.setScalar(vs);
         dummy.updateMatrix();
         autoBodyRef.current?.setMatrixAt(v.typeIndex, dummy.matrix);
 
@@ -593,7 +648,7 @@ export function TrafficSimulation({
       } else if (v.type === 'sedan') {
         dummy.position.set(px, 0.24, pz);
         dummy.rotation.set(0, yaw, 0);
-        dummy.scale.set(1, 1, 1);
+        dummy.scale.setScalar(vs);
         dummy.updateMatrix();
         sedanBodyRef.current?.setMatrixAt(v.typeIndex, dummy.matrix);
 
@@ -603,7 +658,7 @@ export function TrafficSimulation({
       } else if (v.type === 'hatchback') {
         dummy.position.set(px, 0.23, pz);
         dummy.rotation.set(0, yaw, 0);
-        dummy.scale.set(1, 1, 1);
+        dummy.scale.setScalar(vs);
         dummy.updateMatrix();
         hatchBodyRef.current?.setMatrixAt(v.typeIndex, dummy.matrix);
 
@@ -613,7 +668,7 @@ export function TrafficSimulation({
       } else {
         dummy.position.set(px, 0.42, pz);
         dummy.rotation.set(0, yaw, 0);
-        dummy.scale.set(1, 1, 1);
+        dummy.scale.setScalar(vs);
         dummy.updateMatrix();
         busBodyRef.current?.setMatrixAt(v.typeIndex, dummy.matrix);
 
@@ -667,7 +722,7 @@ export function TrafficSimulation({
         const wz = pz - lxLocal * sinY + lzLocal * cosY;
         wheelDummy.position.set(wx, wy, wz);
         wheelDummy.rotation.set(0, yaw, Math.PI / 2);
-        wheelDummy.scale.set(wScale, wScale, wScale);
+        wheelDummy.scale.setScalar(wScale * vs);
         wheelDummy.updateMatrix();
         wheelTireRef.current?.setMatrixAt(totalWheelIdx, wheelDummy.matrix);
         wheelHubRef.current?.setMatrixAt(totalWheelIdx, wheelDummy.matrix);
@@ -681,7 +736,7 @@ export function TrafficSimulation({
 
       lightDummy.position.set(px + fx * halfLen, 0.26, pz + fz * halfLen);
       lightDummy.rotation.set(0, yaw, 0);
-      lightDummy.scale.set(v.type === 'bus' ? 1.2 : 0.8, 1, 1);
+      lightDummy.scale.set((v.type === 'bus' ? 1.2 : 0.8) * vs, vs, vs);
       lightDummy.updateMatrix();
       headlightRef.current?.setMatrixAt(totalLightIdx, lightDummy.matrix);
 
@@ -878,7 +933,7 @@ export function TrafficSimulation({
       planeRef.current.rotation.set(pitch, yaw, ps.bank);
     }
 
-    // Update 340 Pedestrians (+ staggered rain umbrellas)
+    // Update 340 Pedestrians (+ staggered rain umbrellas & quieter night count)
     const rain = monsoonFactorRef.current;
     const showUmbrellas = rain > 0.005;
     if (pedUmbrellaCanopyRef.current) {
@@ -888,8 +943,23 @@ export function TrafficSimulation({
       pedUmbrellaStickRef.current.visible = showUmbrellas;
     }
 
+    let activePedCount = 0;
     for (let i = 0; i < pedestrians.length; i++) {
       const p = pedestrians[i];
+      const pFade = THREE.MathUtils.clamp((p.nightThreshold - night) / 0.14, 0, 1);
+      const pedScale = pFade * pFade * (3 - 2 * pFade);
+      if (pedScale > 0.1) activePedCount++;
+
+      if (pedScale <= 0.01) {
+        pedBodyRef.current?.setMatrixAt(i, zeroMatrix);
+        pedHeadRef.current?.setMatrixAt(i, zeroMatrix);
+        if (showUmbrellas) {
+          pedUmbrellaCanopyRef.current?.setMatrixAt(i, zeroMatrix);
+          pedUmbrellaStickRef.current?.setMatrixAt(i, zeroMatrix);
+        }
+        continue;
+      }
+
       const path = PEDESTRIAN_PATHS[p.pathIdx];
       const pts = path.points;
       const a = pts[p.segIdx];
@@ -914,7 +984,7 @@ export function TrafficSimulation({
 
       dummy.position.set(px, 0.2 + bob, pz);
       dummy.rotation.set(0, pedYaw, 0);
-      dummy.scale.set(1, 1, 1);
+      dummy.scale.setScalar(pedScale);
       dummy.updateMatrix();
       pedBodyRef.current?.setMatrixAt(i, dummy.matrix);
 
@@ -931,11 +1001,8 @@ export function TrafficSimulation({
         const ease = open * open * (3 - 2 * open);
 
         if (ease <= 0.001) {
-          umbDummy.position.set(px, 0.4, pz);
-          umbDummy.scale.set(0, 0, 0);
-          umbDummy.updateMatrix();
-          pedUmbrellaCanopyRef.current?.setMatrixAt(i, umbDummy.matrix);
-          pedUmbrellaStickRef.current?.setMatrixAt(i, umbDummy.matrix);
+          pedUmbrellaCanopyRef.current?.setMatrixAt(i, zeroMatrix);
+          pedUmbrellaStickRef.current?.setMatrixAt(i, zeroMatrix);
         } else {
           const handX = px + Math.cos(pedYaw) * 0.045;
           const handZ = pz - Math.sin(pedYaw) * 0.045;
@@ -943,12 +1010,16 @@ export function TrafficSimulation({
 
           umbDummy.position.set(handX, 0.43 + 0.1 * ease + bob, handZ);
           umbDummy.rotation.set(p.umbrellaTilt * ease, pedYaw, sway);
-          umbDummy.scale.set(ease, 0.24 + 0.34 * ease, ease);
+          umbDummy.scale.set(
+            ease * pedScale,
+            (0.24 + 0.34 * ease) * pedScale,
+            ease * pedScale
+          );
           umbDummy.updateMatrix();
           pedUmbrellaCanopyRef.current?.setMatrixAt(i, umbDummy.matrix);
 
           umbDummy.position.set(handX, 0.34 + 0.1 * ease + bob, handZ);
-          umbDummy.scale.set(1, ease, 1);
+          umbDummy.scale.set(pedScale, ease * pedScale, pedScale);
           umbDummy.updateMatrix();
           pedUmbrellaStickRef.current?.setMatrixAt(i, umbDummy.matrix);
         }
@@ -962,6 +1033,8 @@ export function TrafficSimulation({
       markDirty(pedUmbrellaStickRef.current);
     }
 
+    simRegistryRef.current.stats.vehicleCount = activeVehicleCount;
+    simRegistryRef.current.stats.pedestrianCount = activePedCount;
     simRegistryRef.current.stats.trainStatus = tr.statusText;
     simRegistryRef.current.stats.planePhase = ps.phaseText;
   });

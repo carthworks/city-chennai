@@ -326,9 +326,10 @@ export function App() {
             simRegistryRef={simRegistryRef}
             dragStateRef={dragStateRef}
             monsoonFactorRef={monsoonFactorRef}
+            nightFactorRef={nightFactorRef}
             onSelectEntity={handleSelectEntity}
           />
-          <BirdsAndWires />
+          <BirdsAndWires nightFactorRef={nightFactorRef} />
           <MonsoonWeather monsoonFactorRef={monsoonFactorRef} />
           <SpatialAudioRig
             audioEnabled={audioEnabled}
