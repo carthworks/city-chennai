@@ -41,6 +41,25 @@ interface FlyingBirdSpec {
   colorHex: number;
 }
 
+interface EgretSpec {
+  x: number;
+  z: number;
+  yaw: number;
+  scale: number;
+  phase: number;
+}
+
+interface RiverDuckSpec {
+  riverZ: number;
+  xStart: number;
+  xEnd: number;
+  zOffset: number;
+  speed: number;
+  phase: number;
+  scale: number;
+  colorHex: number;
+}
+
 // Overhead utility corridors placed along sidewalk edges clear of roadways, rivers, and Metro lines.
 const POLE_RUNS: PoleRunSpec[] = [
   {
@@ -138,6 +157,19 @@ function createWingGeometry(side: -1 | 1): THREE.BufferGeometry {
   return geo;
 }
 
+/** Builds a fanned tail wedge BufferGeometry behind the bird in local -Z. */
+function createTailGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const vertices = new Float32Array([
+    0.0, 0.01, -0.09,
+    -0.075, 0.015, -0.22,
+    0.075, 0.015, -0.22,
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 interface BirdsAndWiresProps {
   nightFactorRef: React.MutableRefObject<number>;
 }
@@ -147,15 +179,28 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
   const crossarmMeshRef = useRef<THREE.InstancedMesh>(null);
   const perchedBodyRef = useRef<THREE.InstancedMesh>(null);
   const perchedHeadRef = useRef<THREE.InstancedMesh>(null);
+  const perchedBeakRef = useRef<THREE.InstancedMesh>(null);
   const flyBodyRef = useRef<THREE.InstancedMesh>(null);
   const flyLeftWingRef = useRef<THREE.InstancedMesh>(null);
   const flyRightWingRef = useRef<THREE.InstancedMesh>(null);
+  const flyTailRef = useRef<THREE.InstancedMesh>(null);
+
+  const egretBodyRef = useRef<THREE.InstancedMesh>(null);
+  const egretNeckRef = useRef<THREE.InstancedMesh>(null);
+  const egretLegsRef = useRef<THREE.InstancedMesh>(null);
+  const egretBeakRef = useRef<THREE.InstancedMesh>(null);
+
+  const duckBodyRef = useRef<THREE.InstancedMesh>(null);
+  const duckHeadRef = useRef<THREE.InstancedMesh>(null);
+  const duckBeakRef = useRef<THREE.InstancedMesh>(null);
 
   const {
     poles,
     wireGeometries,
     perchedBirds,
     flyingBirds,
+    egrets,
+    riverDucks,
   } = useMemo(() => {
     const poleList: { x: number; z: number; h: number; yaw: number; crossHalf: number }[] = [];
     const curves: THREE.CatmullRomCurve3[] = [];
@@ -357,11 +402,67 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
       });
     }
 
+    // 5. White wading Egrets / Herons along Cooum, Adyar & Guindy Park pond (16 birds)
+    const egretList: EgretSpec[] = [
+      // Cooum banks (z = -18.5 ± 1.38, clear of bridges)
+      { x: -33.2, z: -17.15, yaw: 3.0, scale: 1.0, phase: 0.4 },
+      { x: -21.5, z: -19.85, yaw: 0.2, scale: 0.94, phase: 1.7 },
+      { x: -8.6, z: -17.12, yaw: 2.9, scale: 1.05, phase: 2.8 },
+      { x: 4.2, z: -19.86, yaw: 0.3, scale: 0.98, phase: 3.9 },
+      { x: 16.0, z: -17.15, yaw: 3.1, scale: 1.02, phase: 5.1 },
+      { x: 28.4, z: -19.82, yaw: -0.2, scale: 0.96, phase: 0.9 },
+      // Adyar banks (z = 18.8 ± 1.76, clear of bridges)
+      { x: -33.8, z: 17.05, yaw: 0.15, scale: 1.04, phase: 1.2 },
+      { x: -21.2, z: 20.55, yaw: 3.15, scale: 0.96, phase: 2.3 },
+      { x: -7.5, z: 17.06, yaw: -0.1, scale: 1.08, phase: 3.4 },
+      { x: 2.8, z: 20.54, yaw: 2.95, scale: 1.0, phase: 4.5 },
+      { x: 15.8, z: 17.05, yaw: 0.25, scale: 1.02, phase: 5.6 },
+      { x: 28.8, z: 20.56, yaw: 3.05, scale: 0.95, phase: 0.7 },
+      { x: 31.2, z: 16.85, yaw: -0.35, scale: 1.05, phase: 1.9 },
+      // Guindy Park forest pond shoreline
+      { x: 1.15, z: 27.6, yaw: 1.4, scale: 0.92, phase: 2.7 },
+      { x: 2.1, z: 28.5, yaw: -1.6, scale: 0.98, phase: 4.1 },
+      { x: 1.55, z: 29.2, yaw: 3.1, scale: 0.95, phase: 5.4 },
+    ];
+
+    // 6. Swimming River Ducks / Waterfowl gliding along open river bays (18 ducks)
+    const duckPalette = [0x8c6239, 0x6f4e37, 0xd8d2c5, 0x4b5d44, 0x9e7447];
+    const duckSpans: { riverZ: number; xMin: number; xMax: number; count: number }[] = [
+      { riverZ: -18.5, xMin: -23.6, xMax: -18.4, count: 3 },
+      { riverZ: -18.5, xMin: -12.4, xMax: -4.6, count: 3 },
+      { riverZ: -18.5, xMin: 1.6, xMax: 7.4, count: 3 },
+      { riverZ: 18.8, xMin: -11.5, xMax: 6.5, count: 5 },
+      { riverZ: 18.8, xMin: 13.8, xMax: 20.5, count: 4 },
+    ];
+    const duckList: RiverDuckSpec[] = [];
+    let dIdx = 0;
+    duckSpans.forEach((span) => {
+      for (let k = 0; k < span.count; k++) {
+        const s = dIdx * 9.7 + 3.2;
+        const frac = (k + 0.5) / span.count;
+        const midX = THREE.MathUtils.lerp(span.xMin, span.xMax, frac);
+        const halfSwim = Math.min(1.8, (span.xMax - span.xMin) * 0.28);
+        duckList.push({
+          riverZ: span.riverZ,
+          xStart: midX - halfSwim,
+          xEnd: midX + halfSwim,
+          zOffset: ((dIdx % 3) - 1) * 0.42,
+          speed: 0.22 + hash01(s) * 0.14,
+          phase: hash01(s + 1) * Math.PI * 2,
+          scale: 0.88 + hash01(s + 2) * 0.22,
+          colorHex: duckPalette[dIdx % duckPalette.length],
+        });
+        dIdx++;
+      }
+    });
+
     return {
       poles: poleList,
       wireGeometries: wireGeos,
       perchedBirds: perched,
       flyingBirds: flyers,
+      egrets: egretList,
+      riverDucks: duckList,
     };
   }, []);
 
@@ -372,16 +473,18 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
   }, []);
   const leftWingGeo = useMemo(() => createWingGeometry(-1), []);
   const rightWingGeo = useMemo(() => createWingGeometry(1), []);
+  const tailGeo = useMemo(() => createTailGeometry(), []);
 
-  // Dispose procedural tube, body & wing geometries on unmount
+  // Dispose procedural tube, body, wing & tail geometries on unmount
   useEffect(() => {
     return () => {
       wireGeometries.forEach((g) => g.dispose());
       flyBodyGeo.dispose();
       leftWingGeo.dispose();
       rightWingGeo.dispose();
+      tailGeo.dispose();
     };
-  }, [wireGeometries, flyBodyGeo, leftWingGeo, rightWingGeo]);
+  }, [wireGeometries, flyBodyGeo, leftWingGeo, rightWingGeo, tailGeo]);
 
   // Populate static pole & crossarm instances + perched bird colors
   useEffect(() => {
@@ -425,12 +528,27 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
         flyBodyRef.current!.setColorAt(idx, tmpColor);
         flyLeftWingRef.current!.setColorAt(idx, tmpColor);
         flyRightWingRef.current!.setColorAt(idx, tmpColor);
+        flyTailRef.current?.setColorAt(idx, tmpColor);
       });
       if (flyBodyRef.current.instanceColor) flyBodyRef.current.instanceColor.needsUpdate = true;
       if (flyLeftWingRef.current.instanceColor) flyLeftWingRef.current.instanceColor.needsUpdate = true;
       if (flyRightWingRef.current.instanceColor) flyRightWingRef.current.instanceColor.needsUpdate = true;
+      if (flyTailRef.current?.instanceColor) flyTailRef.current.instanceColor.needsUpdate = true;
     }
-  }, [poles, perchedBirds, flyingBirds]);
+
+    if (duckBodyRef.current && duckHeadRef.current) {
+      riverDucks.forEach((d, idx) => {
+        tmpColor.setHex(d.colorHex);
+        duckBodyRef.current!.setColorAt(idx, tmpColor);
+        duckHeadRef.current!.setColorAt(
+          idx,
+          idx % 3 === 0 ? new THREE.Color(0x1f6b47) : tmpColor
+        );
+      });
+      if (duckBodyRef.current.instanceColor) duckBodyRef.current.instanceColor.needsUpdate = true;
+      if (duckHeadRef.current.instanceColor) duckHeadRef.current.instanceColor.needsUpdate = true;
+    }
+  }, [poles, perchedBirds, flyingBirds, riverDucks]);
 
   const bodyDummy = useMemo(() => new THREE.Object3D(), []);
   const headDummy = useMemo(() => new THREE.Object3D(), []);
@@ -462,18 +580,119 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
         // Head slightly forward & upward with gentle scanning yaw
         const lookYaw = b.baseYaw + Math.sin(t * b.turnSpeed + b.phase) * 0.48 * wakefulness;
         const forward = 0.085 * b.scale;
-        headDummy.position.set(
-          b.x + Math.sin(b.baseYaw) * forward,
-          b.y + hopY + 0.075 * b.scale,
-          b.z + Math.cos(b.baseYaw) * forward
-        );
+        const headX = b.x + Math.sin(b.baseYaw) * forward;
+        const headY = b.y + hopY + 0.075 * b.scale;
+        const headZ = b.z + Math.cos(b.baseYaw) * forward;
+        headDummy.position.set(headX, headY, headZ);
         headDummy.rotation.set(0, lookYaw, 0);
         headDummy.scale.setScalar(b.scale);
         headDummy.updateMatrix();
         perchedHeadRef.current.setMatrixAt(i, headDummy.matrix);
+
+        if (perchedBeakRef.current) {
+          const beakFwd = 0.052 * b.scale;
+          headDummy.position.set(
+            headX + Math.sin(lookYaw) * beakFwd,
+            headY - 0.004 * b.scale,
+            headZ + Math.cos(lookYaw) * beakFwd
+          );
+          headDummy.rotation.set(Math.PI / 2, lookYaw, 0);
+          headDummy.scale.setScalar(b.scale);
+          headDummy.updateMatrix();
+          perchedBeakRef.current.setMatrixAt(i, headDummy.matrix);
+        }
       }
       perchedBodyRef.current.instanceMatrix.needsUpdate = true;
       perchedHeadRef.current.instanceMatrix.needsUpdate = true;
+      if (perchedBeakRef.current) perchedBeakRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    // Animate wading egrets along Cooum, Adyar & Guindy Park pond
+    if (egretBodyRef.current && egretNeckRef.current && egretLegsRef.current && egretBeakRef.current) {
+      for (let i = 0; i < egrets.length; i++) {
+        const e = egrets[i];
+        const dip = Math.max(0, Math.sin(t * 1.15 + e.phase) - 0.65) * 2.85 * wakefulness;
+        const neckPitch = 0.14 + dip * 0.65;
+
+        headDummy.position.set(e.x, 0.16 * e.scale, e.z);
+        headDummy.rotation.set(0, e.yaw, 0);
+        headDummy.scale.setScalar(e.scale);
+        headDummy.updateMatrix();
+        egretLegsRef.current.setMatrixAt(i, headDummy.matrix);
+
+        bodyDummy.position.set(e.x, 0.29 * e.scale, e.z);
+        bodyDummy.rotation.set(dip * 0.15, e.yaw, 0, 'YXZ');
+        bodyDummy.scale.set(e.scale * 0.78, e.scale * 0.65, e.scale * 1.38);
+        bodyDummy.updateMatrix();
+        egretBodyRef.current.setMatrixAt(i, bodyDummy.matrix);
+
+        const sinY = Math.sin(e.yaw);
+        const cosY = Math.cos(e.yaw);
+        const neckX = e.x + sinY * 0.08 * e.scale;
+        const neckY = (0.41 - dip * 0.06) * e.scale;
+        const neckZ = e.z + cosY * 0.08 * e.scale;
+        headDummy.position.set(neckX, neckY, neckZ);
+        headDummy.rotation.set(neckPitch, e.yaw, 0, 'YXZ');
+        headDummy.scale.setScalar(e.scale);
+        headDummy.updateMatrix();
+        egretNeckRef.current.setMatrixAt(i, headDummy.matrix);
+
+        const tipOffset = (0.11 + dip * 0.09) * e.scale;
+        const tipY = (0.51 - dip * 0.18) * e.scale;
+        headDummy.position.set(
+          neckX + sinY * tipOffset,
+          tipY,
+          neckZ + cosY * tipOffset
+        );
+        headDummy.rotation.set(Math.PI / 2 + neckPitch * 0.4, e.yaw, 0, 'YXZ');
+        headDummy.scale.setScalar(e.scale);
+        headDummy.updateMatrix();
+        egretBeakRef.current.setMatrixAt(i, headDummy.matrix);
+      }
+      egretLegsRef.current.instanceMatrix.needsUpdate = true;
+      egretBodyRef.current.instanceMatrix.needsUpdate = true;
+      egretNeckRef.current.instanceMatrix.needsUpdate = true;
+      egretBeakRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    // Animate river ducks swimming gently along Cooum & Adyar waters
+    if (duckBodyRef.current && duckHeadRef.current && duckBeakRef.current) {
+      const swimTime = t * (0.45 + 0.55 * wakefulness);
+      for (let i = 0; i < riverDucks.length; i++) {
+        const d = riverDucks[i];
+        const wave = Math.sin(swimTime * d.speed + d.phase);
+        const vel = Math.cos(swimTime * d.speed + d.phase);
+        const dxPos = THREE.MathUtils.lerp(d.xStart, d.xEnd, wave * 0.5 + 0.5);
+        const dzPos = d.riverZ + d.zOffset + Math.sin(t * 0.7 + d.phase) * 0.08;
+        const bobY = 0.072 + Math.sin(t * 2.6 + d.phase) * 0.008;
+        const duckYaw = vel >= 0 ? Math.PI / 2 : -Math.PI / 2;
+
+        bodyDummy.position.set(dxPos, bobY, dzPos);
+        bodyDummy.rotation.set(0, duckYaw, Math.sin(t * 2.2 + d.phase) * 0.04, 'YXZ');
+        bodyDummy.scale.set(d.scale * 0.85, d.scale * 0.65, d.scale * 1.45);
+        bodyDummy.updateMatrix();
+        duckBodyRef.current.setMatrixAt(i, bodyDummy.matrix);
+
+        const fwd = 0.095 * d.scale;
+        const hx = dxPos + Math.sin(duckYaw) * fwd;
+        const hy = bobY + 0.072 * d.scale;
+        const hz = dzPos + Math.cos(duckYaw) * fwd;
+        headDummy.position.set(hx, hy, hz);
+        headDummy.rotation.set(0, duckYaw, 0);
+        headDummy.scale.setScalar(d.scale);
+        headDummy.updateMatrix();
+        duckHeadRef.current.setMatrixAt(i, headDummy.matrix);
+
+        const bfwd = 0.055 * d.scale;
+        headDummy.position.set(hx + Math.sin(duckYaw) * bfwd, hy - 0.006 * d.scale, hz + Math.cos(duckYaw) * bfwd);
+        headDummy.rotation.set(Math.PI / 2, duckYaw, 0);
+        headDummy.scale.setScalar(d.scale);
+        headDummy.updateMatrix();
+        duckBeakRef.current.setMatrixAt(i, headDummy.matrix);
+      }
+      duckBodyRef.current.instanceMatrix.needsUpdate = true;
+      duckHeadRef.current.instanceMatrix.needsUpdate = true;
+      duckBeakRef.current.instanceMatrix.needsUpdate = true;
     }
 
     // Flying flocks smoothly descend & roost at dusk; hidden completely at night
@@ -485,6 +704,7 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
       flyBodyRef.current.visible = flyingVisible;
       flyLeftWingRef.current.visible = flyingVisible;
       flyRightWingRef.current.visible = flyingVisible;
+      if (flyTailRef.current) flyTailRef.current.visible = flyingVisible;
 
       if (flyingVisible) {
         for (let i = 0; i < flyingBirds.length; i++) {
@@ -523,10 +743,13 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
           localFlap.makeRotationZ(flapAngle);
           wingMatrix.copy(bodyDummy.matrix).multiply(localFlap);
           flyRightWingRef.current.setMatrixAt(i, wingMatrix);
+
+          flyTailRef.current?.setMatrixAt(i, bodyDummy.matrix);
         }
         flyBodyRef.current.instanceMatrix.needsUpdate = true;
         flyLeftWingRef.current.instanceMatrix.needsUpdate = true;
         flyRightWingRef.current.instanceMatrix.needsUpdate = true;
+        if (flyTailRef.current) flyTailRef.current.instanceMatrix.needsUpdate = true;
       }
     }
   });
@@ -552,7 +775,7 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
         </mesh>
       ))}
 
-      {/* Perched birds (wire & rooftop) */}
+      {/* Perched birds (wire & rooftop + beaks) */}
       <instancedMesh ref={perchedBodyRef} args={[undefined, undefined, perchedBirds.length]} castShadow>
         <sphereGeometry args={[0.085, 8, 6]} />
         <meshStandardMaterial color={0xffffff} roughness={0.72} metalness={0.05} />
@@ -561,8 +784,44 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
         <sphereGeometry args={[0.048, 7, 6]} />
         <meshStandardMaterial color={0xffffff} roughness={0.7} metalness={0.05} />
       </instancedMesh>
+      <instancedMesh ref={perchedBeakRef} args={[undefined, undefined, perchedBirds.length]}>
+        <coneGeometry args={[0.015, 0.045, 5]} />
+        <meshStandardMaterial color={0xf59e0b} roughness={0.6} />
+      </instancedMesh>
 
-      {/* Flying flocks inside Glass Globe */}
+      {/* Wading White Egrets / Herons along Cooum, Adyar & Guindy Pond */}
+      <instancedMesh ref={egretLegsRef} args={[undefined, undefined, egrets.length]}>
+        <cylinderGeometry args={[0.012, 0.012, 0.24, 5]} />
+        <meshStandardMaterial color={0x374151} roughness={0.8} />
+      </instancedMesh>
+      <instancedMesh ref={egretBodyRef} args={[undefined, undefined, egrets.length]} castShadow>
+        <sphereGeometry args={[0.095, 8, 6]} />
+        <meshStandardMaterial color={0xf8fafc} roughness={0.7} />
+      </instancedMesh>
+      <instancedMesh ref={egretNeckRef} args={[undefined, undefined, egrets.length]} castShadow>
+        <cylinderGeometry args={[0.022, 0.032, 0.22, 6]} />
+        <meshStandardMaterial color={0xf8fafc} roughness={0.7} />
+      </instancedMesh>
+      <instancedMesh ref={egretBeakRef} args={[undefined, undefined, egrets.length]}>
+        <coneGeometry args={[0.016, 0.085, 5]} />
+        <meshStandardMaterial color={0xf59e0b} roughness={0.55} />
+      </instancedMesh>
+
+      {/* Swimming River Ducks / Waterfowl */}
+      <instancedMesh ref={duckBodyRef} args={[undefined, undefined, riverDucks.length]} castShadow>
+        <sphereGeometry args={[0.085, 8, 6]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.74} />
+      </instancedMesh>
+      <instancedMesh ref={duckHeadRef} args={[undefined, undefined, riverDucks.length]} castShadow>
+        <sphereGeometry args={[0.044, 7, 6]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.72} />
+      </instancedMesh>
+      <instancedMesh ref={duckBeakRef} args={[undefined, undefined, riverDucks.length]}>
+        <coneGeometry args={[0.016, 0.048, 5]} />
+        <meshStandardMaterial color={0xf59e0b} roughness={0.55} />
+      </instancedMesh>
+
+      {/* Flying flocks inside Glass Globe (+ fanned tails) */}
       <instancedMesh ref={flyBodyRef} args={[flyBodyGeo, undefined, flyingBirds.length]} castShadow>
         <meshStandardMaterial color={0xffffff} roughness={0.68} metalness={0.05} />
       </instancedMesh>
@@ -570,6 +829,9 @@ export const BirdsAndWires: React.FC<BirdsAndWiresProps> = ({ nightFactorRef }) 
         <meshStandardMaterial color={0xffffff} roughness={0.68} metalness={0.05} side={THREE.DoubleSide} />
       </instancedMesh>
       <instancedMesh ref={flyRightWingRef} args={[rightWingGeo, undefined, flyingBirds.length]} castShadow>
+        <meshStandardMaterial color={0xffffff} roughness={0.68} metalness={0.05} side={THREE.DoubleSide} />
+      </instancedMesh>
+      <instancedMesh ref={flyTailRef} args={[tailGeo, undefined, flyingBirds.length]}>
         <meshStandardMaterial color={0xffffff} roughness={0.68} metalness={0.05} side={THREE.DoubleSide} />
       </instancedMesh>
     </group>

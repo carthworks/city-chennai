@@ -119,6 +119,55 @@ const RIVER_NIGHT_COLOR = new THREE.Color(0x254457);
 const RIVER_MONSOON_COLOR = new THREE.Color(0x486975);
 const CLOUD_NIGHT_EMISSIVE = new THREE.Color('#21304d');
 
+function createRiverWaterTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size, size);
+
+  // Flowing longitudinal stream bands + bright ripple highlights (scroll along X)
+  for (let i = 0; i < 48; i++) {
+    const y = (i * 29) % size;
+    const x = (i * 67) % size;
+    const len = 34 + (i % 5) * 18;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(180,225,235,0.28)';
+    ctx.fillRect(x, y, len, 3);
+    if (x + len > size) {
+      ctx.fillRect(x - size, y, len, 3);
+    }
+  }
+  for (let i = 0; i < 24; i++) {
+    const y = (i * 43 + 11) % size;
+    const x = (i * 83 + 19) % size;
+    ctx.fillStyle = 'rgba(130, 195, 210, 0.2)';
+    ctx.fillRect(x, y, 48, 5);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(9, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const COOUM_BRIDGE_XS = [-27, -15.5, -1.5, 10.5, 24];
+const ADYAR_BRIDGE_XS = [-27, -15.5, 10.5, 24];
+const nearAny = (x: number, xs: number[], tol: number) =>
+  xs.some((bx) => Math.abs(x - bx) < tol);
+
+const RIVER_BOAT_SPECS = [
+  { x: 17.5, z: -18.4, yaw: 1.48, hullColor: 0x8b5a2b, accentColor: 0xd96b43 },
+  { x: 31.2, z: -18.6, yaw: 1.62, hullColor: 0x734a24, accentColor: 0x3d85c6 },
+  { x: 2.5, z: 18.7, yaw: 1.54, hullColor: 0x8c5c30, accentColor: 0xe6a83a },
+  { x: 31.8, z: 18.9, yaw: 1.44, hullColor: 0x6b4522, accentColor: 0x2c8a5b },
+];
+
 interface CityDioramaProps {
   nightFactorRef: React.MutableRefObject<number>;
   monsoonFactorRef: React.MutableRefObject<number>;
@@ -133,10 +182,15 @@ export function CityDiorama({
   const adyarMouthRef = useRef<THREE.Mesh>(null);
   const floaterRef = useRef<THREE.Group>(null);
   const cloudRefs = useRef<(THREE.Group | null)[]>([]);
+  const riverBoatRefs = useRef<(THREE.Group | null)[]>([]);
   const sleeperInstRef = useRef<THREE.InstancedMesh>(null);
   const roadDashInstRef = useRef<THREE.InstancedMesh>(null);
+  const reedInstRef = useRef<THREE.InstancedMesh>(null);
+  const lilyPadInstRef = useRef<THREE.InstancedMesh>(null);
+  const lotusBudInstRef = useRef<THREE.InstancedMesh>(null);
   const cloudTravelRef = useRef(0);
   const waterColorTmp = useMemo(() => new THREE.Color(), []);
+  const riverWaterTex = useMemo(() => createRiverWaterTexture(), []);
 
   // Curved Metro Viaduct Geometries (Blue & Green CMRL Lines)
   const metroAssets = useMemo(() => {
@@ -171,6 +225,7 @@ export function CityDiorama({
 
   useEffect(() => {
     return () => {
+      riverWaterTex.dispose();
       for (const line of [metroAssets.blue, metroAssets.green]) {
         line.deck.dispose();
         line.parapetL.dispose();
@@ -179,7 +234,92 @@ export function CityDiorama({
         line.railR.dispose();
       }
     };
-  }, [metroAssets]);
+  }, [metroAssets, riverWaterTex]);
+
+  // Riverside reed clusters + floating water-lily pads & lotus buds (clear of bridges)
+  const { riverReeds, lilyPads, lotusBuds } = useMemo(() => {
+    const reeds: { x: number; z: number; s: number; rotY: number; color: number }[] = [];
+    const pads: { x: number; z: number; s: number; rotY: number }[] = [];
+    const buds: { x: number; z: number; s: number }[] = [];
+    const reedCols = [0x3d7d3f, 0x4e934a, 0x2f6c32, 0x62a04b];
+
+    for (let i = 0; i < 34; i++) {
+      const rx = -37 + i * 2.05;
+      const side = i % 2 === 0 ? -1 : 1;
+      if (!nearAny(rx, COOUM_BRIDGE_XS, 2.35)) {
+        reeds.push({
+          x: rx,
+          z: -18.5 + side * (1.42 + (i % 3) * 0.1),
+          s: 0.78 + (i % 4) * 0.14,
+          rotY: i * 1.1,
+          color: reedCols[i % reedCols.length],
+        });
+      }
+      if (!nearAny(rx, ADYAR_BRIDGE_XS, 2.5)) {
+        reeds.push({
+          x: rx + 0.6,
+          z: 18.8 + side * (1.88 + ((i + 1) % 3) * 0.1),
+          s: 0.85 + ((i + 2) % 4) * 0.14,
+          rotY: i * 1.4,
+          color: reedCols[(i + 1) % reedCols.length],
+        });
+      }
+    }
+
+    for (let i = 0; i < 22; i++) {
+      const lx = -35 + i * 3.1;
+      if (!nearAny(lx, COOUM_BRIDGE_XS, 2.5)) {
+        const lz = -18.5 + ((i % 2 === 0 ? -1 : 1) * (0.42 + (i % 3) * 0.22));
+        pads.push({ x: lx, z: lz, s: 0.8 + (i % 3) * 0.2, rotY: i * 0.9 });
+        if (i % 2 === 0) buds.push({ x: lx + 0.04, z: lz, s: 0.9 });
+      }
+      if (!nearAny(lx + 1.1, ADYAR_BRIDGE_XS, 2.6)) {
+        const lz = 18.8 + ((i % 2 === 0 ? 1 : -1) * (0.55 + (i % 3) * 0.26));
+        pads.push({ x: lx + 1.1, z: lz, s: 0.85 + (i % 3) * 0.22, rotY: i * 1.3 });
+        if (i % 3 === 0) buds.push({ x: lx + 1.14, z: lz, s: 0.95 });
+      }
+    }
+
+    return { riverReeds: reeds, lilyPads: pads, lotusBuds: buds };
+  }, []);
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    if (reedInstRef.current) {
+      riverReeds.forEach((r, idx) => {
+        dummy.position.set(r.x, 0.14 * r.s, r.z);
+        dummy.rotation.set(0.08, r.rotY, 0.05);
+        dummy.scale.set(r.s, r.s, r.s);
+        dummy.updateMatrix();
+        reedInstRef.current!.setMatrixAt(idx, dummy.matrix);
+        color.setHex(r.color);
+        reedInstRef.current!.setColorAt(idx, color);
+      });
+      reedInstRef.current.instanceMatrix.needsUpdate = true;
+      if (reedInstRef.current.instanceColor) reedInstRef.current.instanceColor.needsUpdate = true;
+    }
+    if (lilyPadInstRef.current) {
+      lilyPads.forEach((p, idx) => {
+        dummy.position.set(p.x, 0.056, p.z);
+        dummy.rotation.set(-Math.PI / 2, p.rotY, 0);
+        dummy.scale.setScalar(p.s);
+        dummy.updateMatrix();
+        lilyPadInstRef.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      lilyPadInstRef.current.instanceMatrix.needsUpdate = true;
+    }
+    if (lotusBudInstRef.current) {
+      lotusBuds.forEach((b, idx) => {
+        dummy.position.set(b.x, 0.085, b.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(b.s);
+        dummy.updateMatrix();
+        lotusBudInstRef.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      lotusBudInstRef.current.instanceMatrix.needsUpdate = true;
+    }
+  }, [riverReeds, lilyPads, lotusBuds]);
 
   // Deduplicated straight road segments from graph
   const roadSegments = useMemo(() => {
@@ -296,9 +436,18 @@ export function CityDiorama({
     const mf = monsoonFactorRef.current;
 
     cloudTravelRef.current += dt * (1 + mf * 0.9);
+    riverWaterTex.offset.x = (riverWaterTex.offset.x - dt * (0.065 + mf * 0.04)) % 1;
 
     waterColorTmp.copy(RIVER_DAY_COLOR).lerp(RIVER_NIGHT_COLOR, nf * 0.78);
     waterColorTmp.lerp(RIVER_MONSOON_COLOR, mf * 0.58);
+
+    RIVER_BOAT_SPECS.forEach((_, idx) => {
+      const grp = riverBoatRefs.current[idx];
+      if (!grp) return;
+      grp.position.y = 0.062 + Math.sin(t * 2.1 + idx * 1.4) * 0.016;
+      grp.rotation.z = Math.sin(t * 1.7 + idx * 0.9) * 0.045;
+      grp.rotation.x = Math.cos(t * 1.5 + idx) * 0.025;
+    });
 
     if (cooumRef.current) {
       const mat = cooumRef.current.material as THREE.MeshStandardMaterial;
@@ -389,12 +538,20 @@ export function CityDiorama({
         <boxGeometry args={[76.6, 0.04, 3.2]} />
         <meshStandardMaterial
           color={0x6aaec0}
-          roughness={0.3}
-          metalness={0.1}
+          map={riverWaterTex}
+          roughness={0.28}
+          metalness={0.12}
           transparent
           opacity={0.86}
         />
       </mesh>
+      {/* Stone embankment curbs along Cooum banks */}
+      {[-1.7, 1.7].map((dz, idx) => (
+        <mesh key={`cb_${idx}`} position={[-4.5, 0.065, -18.5 + dz]} receiveShadow>
+          <boxGeometry args={[74.2, 0.08, 0.22]} />
+          <meshStandardMaterial color={0xc5bdac} roughness={0.9} />
+        </mesh>
+      ))}
 
       {/* Adyar River (South, West -> East into Bay of Bengal at z = +18.8) */}
       <mesh position={[-3.3, 0.018, 18.8]} receiveShadow>
@@ -405,22 +562,61 @@ export function CityDiorama({
         <boxGeometry args={[76.6, 0.04, 4.1]} />
         <meshStandardMaterial
           color={0x65aab9}
-          roughness={0.28}
-          metalness={0.1}
+          map={riverWaterTex}
+          roughness={0.26}
+          metalness={0.12}
           transparent
           opacity={0.88}
         />
       </mesh>
+      {/* Stone embankment curbs along Adyar banks */}
+      {[-2.14, 2.14].map((dz, idx) => (
+        <mesh key={`ab_${idx}`} position={[-4.5, 0.065, 18.8 + dz]} receiveShadow>
+          <boxGeometry args={[74.2, 0.08, 0.24]} />
+          <meshStandardMaterial color={0xc5bdac} roughness={0.9} />
+        </mesh>
+      ))}
       {/* Adyar Estuary Mouth Flare */}
       <mesh ref={adyarMouthRef} position={[32.2, 0.03, 18.8]} receiveShadow>
         <boxGeometry args={[5.8, 0.04, 5.4]} />
         <meshStandardMaterial
           color={0x6aaec0}
+          map={riverWaterTex}
           roughness={0.28}
           transparent
           opacity={0.88}
         />
       </mesh>
+
+      {/* Riverside Reeds, Water-Lily Pads & Lotus Blooms */}
+      <instancedMesh ref={reedInstRef} args={[undefined, undefined, riverReeds.length]} castShadow>
+        <coneGeometry args={[0.11, 0.34, 5]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.85} />
+      </instancedMesh>
+      <instancedMesh ref={lilyPadInstRef} args={[undefined, undefined, lilyPads.length]}>
+        <circleGeometry args={[0.14, 10]} />
+        <meshStandardMaterial color={0x378a4e} roughness={0.78} />
+      </instancedMesh>
+      <instancedMesh ref={lotusBudInstRef} args={[undefined, undefined, lotusBuds.length]}>
+        <sphereGeometry args={[0.042, 6, 6]} />
+        <meshStandardMaterial color={0xf472b6} roughness={0.5} />
+      </instancedMesh>
+
+      {/* Traditional Chennai River Fishing Boats / Catamarans */}
+      {RIVER_BOAT_SPECS.map((b, idx) => (
+        <group
+          key={`rboat_${idx}`}
+          ref={(el) => {
+            riverBoatRefs.current[idx] = el;
+          }}
+          position={[b.x, 0.065, b.z]}
+          rotation={[0, b.yaw, 0]}
+        >
+          <InkBox args={[0.32, 0.12, 0.92]} position={[0, 0.04, 0]} color={b.hullColor} />
+          <InkBox args={[0.24, 0.06, 0.32]} position={[0, 0.12, -0.08]} color={b.accentColor} />
+          <InkBox args={[0.04, 0.04, 0.72]} position={[0.18, 0.09, 0]} color={0xd9cbb8} />
+        </group>
+      ))}
 
       {/* Paved Roads */}
       {roadSegments.map((seg) => (

@@ -53,6 +53,8 @@ interface PedAgent {
   lateralOffset: number;
   phase: number;
   color: THREE.Color;
+  pantsColor: THREE.Color;
+  skinColor: THREE.Color;
   umbrellaColor: THREE.Color;
   umbrellaDelay: number;
   umbrellaTilt: number;
@@ -143,7 +145,9 @@ export function TrafficSimulation({
 
   // Pedestrian InstancedMesh refs
   const pedBodyRef = useRef<THREE.InstancedMesh>(null);
+  const pedLegsRef = useRef<THREE.InstancedMesh>(null);
   const pedHeadRef = useRef<THREE.InstancedMesh>(null);
+  const pedHairRef = useRef<THREE.InstancedMesh>(null);
   const pedUmbrellaCanopyRef = useRef<THREE.InstancedMesh>(null);
   const pedUmbrellaStickRef = useRef<THREE.InstancedMesh>(null);
 
@@ -399,6 +403,10 @@ export function TrafficSimulation({
     const colors = [
       0xe07a5f, 0x6b9ac4, 0xf2cc8f, 0x81b29a, 0xf4f1de, 0xc88d9c, 0x95b8d1,
     ];
+    const pantsPalette = [
+      0x1e293b, 0x334155, 0x4b5563, 0xf3efe4, 0x7c2d12, 0x14532d,
+    ];
+    const skinPalette = [0xe8b896, 0xd8a27c, 0xc48b66, 0xf0c9a8];
     const umbrellaPalette = [
       0x1e293b, 0xe11d48, 0xeab308, 0x2563eb,
       0x0d9488, 0xdb2777, 0xf97316, 0x16a34a,
@@ -417,6 +425,8 @@ export function TrafficSimulation({
         lateralOffset: (rand() - 0.5) * 0.85,
         phase: rand() * Math.PI * 2,
         color: new THREE.Color(colors[i % colors.length]),
+        pantsColor: new THREE.Color(pantsPalette[i % pantsPalette.length]),
+        skinColor: new THREE.Color(skinPalette[i % skinPalette.length]),
         umbrellaColor: new THREE.Color(umbHex),
         umbrellaDelay: rand() * 0.38,
         umbrellaTilt: 0.06 + rand() * 0.12,
@@ -446,6 +456,18 @@ export function TrafficSimulation({
       pedestrians.forEach((p, idx) => pedBodyRef.current!.setColorAt(idx, p.color));
       if (pedBodyRef.current.instanceColor) {
         pedBodyRef.current.instanceColor.needsUpdate = true;
+      }
+    }
+    if (pedLegsRef.current) {
+      pedestrians.forEach((p, idx) => pedLegsRef.current!.setColorAt(idx, p.pantsColor));
+      if (pedLegsRef.current.instanceColor) {
+        pedLegsRef.current.instanceColor.needsUpdate = true;
+      }
+    }
+    if (pedHeadRef.current) {
+      pedestrians.forEach((p, idx) => pedHeadRef.current!.setColorAt(idx, p.skinColor));
+      if (pedHeadRef.current.instanceColor) {
+        pedHeadRef.current.instanceColor.needsUpdate = true;
       }
     }
     if (pedUmbrellaCanopyRef.current) {
@@ -952,7 +974,9 @@ export function TrafficSimulation({
 
       if (pedScale <= 0.01) {
         pedBodyRef.current?.setMatrixAt(i, zeroMatrix);
+        pedLegsRef.current?.setMatrixAt(i, zeroMatrix);
         pedHeadRef.current?.setMatrixAt(i, zeroMatrix);
+        pedHairRef.current?.setMatrixAt(i, zeroMatrix);
         if (showUmbrellas) {
           pedUmbrellaCanopyRef.current?.setMatrixAt(i, zeroMatrix);
           pedUmbrellaStickRef.current?.setMatrixAt(i, zeroMatrix);
@@ -980,17 +1004,29 @@ export function TrafficSimulation({
       const px = a[0] + dx * p.t + nx * p.lateralOffset;
       const pz = a[1] + dz * p.t + nz * p.lateralOffset;
       const bob = Math.abs(Math.sin(elapsed * 8 + p.phase)) * 0.04;
+      const torsoRoll = Math.sin(elapsed * 8 + p.phase) * 0.06;
       const pedYaw = Math.atan2(dx, dz);
 
-      dummy.position.set(px, 0.2 + bob, pz);
-      dummy.rotation.set(0, pedYaw, 0);
+      dummy.position.set(px, 0.095 + bob * 0.45, pz);
+      dummy.rotation.set(0, pedYaw, -torsoRoll * 0.5);
+      dummy.scale.setScalar(pedScale);
+      dummy.updateMatrix();
+      pedLegsRef.current?.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(px, 0.255 + bob, pz);
+      dummy.rotation.set(0, pedYaw, torsoRoll);
       dummy.scale.setScalar(pedScale);
       dummy.updateMatrix();
       pedBodyRef.current?.setMatrixAt(i, dummy.matrix);
 
       dummy.position.set(px, 0.4 + bob, pz);
+      dummy.rotation.set(0, pedYaw, 0);
       dummy.updateMatrix();
       pedHeadRef.current?.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(px, 0.415 + bob, pz);
+      dummy.updateMatrix();
+      pedHairRef.current?.setMatrixAt(i, dummy.matrix);
 
       if (showUmbrellas) {
         const open = THREE.MathUtils.clamp(
@@ -1027,7 +1063,9 @@ export function TrafficSimulation({
     }
 
     markDirty(pedBodyRef.current);
+    markDirty(pedLegsRef.current);
     markDirty(pedHeadRef.current);
+    markDirty(pedHairRef.current);
     if (showUmbrellas) {
       markDirty(pedUmbrellaCanopyRef.current);
       markDirty(pedUmbrellaStickRef.current);
@@ -1332,22 +1370,37 @@ export function TrafficSimulation({
         </mesh>
       </group>
 
-      {/* INSTANCED PEDESTRIANS */}
+      {/* INSTANCED PEDESTRIANS (Two-tone Shirt & Trouser/Veshti + Head + Hair + Umbrellas) */}
+      <instancedMesh
+        ref={pedLegsRef}
+        args={[undefined, undefined, PEDESTRIAN_COUNT]}
+        castShadow
+      >
+        <cylinderGeometry args={[0.068, 0.082, 0.17, 7]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.9} />
+      </instancedMesh>
       <instancedMesh
         ref={pedBodyRef}
         args={[undefined, undefined, PEDESTRIAN_COUNT]}
         castShadow
       >
-        <cylinderGeometry args={[0.07, 0.09, 0.24, 6]} />
-        <meshStandardMaterial color={0xffffff} roughness={0.9} />
+        <cylinderGeometry args={[0.074, 0.056, 0.16, 7]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.85} />
       </instancedMesh>
       <instancedMesh
         ref={pedHeadRef}
         args={[undefined, undefined, PEDESTRIAN_COUNT]}
         castShadow
       >
-        <sphereGeometry args={[0.065, 6, 6]} />
-        <meshStandardMaterial color={0xf0c9a8} roughness={0.85} />
+        <sphereGeometry args={[0.065, 7, 7]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.82} />
+      </instancedMesh>
+      <instancedMesh
+        ref={pedHairRef}
+        args={[undefined, undefined, PEDESTRIAN_COUNT]}
+      >
+        <sphereGeometry args={[0.068, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.58]} />
+        <meshStandardMaterial color={0x1d1b20} roughness={0.85} />
       </instancedMesh>
       <instancedMesh
         ref={pedUmbrellaCanopyRef}

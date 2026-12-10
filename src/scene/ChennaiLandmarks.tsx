@@ -50,43 +50,199 @@ function createNapierCheckerTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createDenseFacadeTextures(): {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const mapCanvas = document.createElement('canvas');
+  mapCanvas.width = size;
+  mapCanvas.height = size;
+  const mCtx = mapCanvas.getContext('2d')!;
+
+  const emCanvas = document.createElement('canvas');
+  emCanvas.width = size;
+  emCanvas.height = size;
+  const eCtx = emCanvas.getContext('2d')!;
+
+  // White plaster base so per-instance setColorAt wall tint preserves its exact hue
+  mCtx.fillStyle = '#ffffff';
+  mCtx.fillRect(0, 0, size, size);
+
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, size, size);
+
+  const rows = 4;
+  const cols = 4;
+  const cellW = size / cols;
+  const cellH = size / rows;
+
+  for (let r = 0; r < rows; r++) {
+    // Subtle floor cornice band
+    mCtx.fillStyle = '#e7e1d5';
+    mCtx.fillRect(0, r * cellH, size, 3);
+
+    for (let c = 0; c < cols; c++) {
+      const wx = c * cellW + 13;
+      const wy = r * cellH + 14;
+      const ww = cellW - 26;
+      const wh = cellH - 28;
+
+      // Window sill & frame
+      mCtx.fillStyle = '#ded7c8';
+      mCtx.fillRect(wx - 2, wy + wh, ww + 4, 4);
+
+      // Recessed dark glazing
+      mCtx.fillStyle = '#324154';
+      mCtx.fillRect(wx, wy, ww, wh);
+      mCtx.fillStyle = '#475b75';
+      mCtx.fillRect(wx + 2, wy + 2, ww - 4, 4);
+
+      // Warm lit window panes at night (~70% occupancy)
+      if ((r * 7 + c * 11) % 10 < 7) {
+        eCtx.fillStyle = (r + c) % 2 === 0 ? '#ffe094' : '#ffcf73';
+        eCtx.fillRect(wx + 2, wy + 2, ww - 4, wh - 4);
+      }
+    }
+  }
+
+  const map = new THREE.CanvasTexture(mapCanvas);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.needsUpdate = true;
+
+  const emissiveMap = new THREE.CanvasTexture(emCanvas);
+  emissiveMap.wrapS = THREE.RepeatWrapping;
+  emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.needsUpdate = true;
+
+  return { map, emissiveMap };
+}
+
+function createCurvedPalmTrunkGeometry(): THREE.BufferGeometry {
+  const rings = 7;
+  const radialSegs = 8;
+  const height = 2.35;
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (let r = 0; r <= rings; r++) {
+    const t = r / rings;
+    const radius = THREE.MathUtils.lerp(0.115, 0.052, t);
+    const y = t * height;
+    const bendZ = Math.pow(t, 1.7) * 0.24;
+    for (let s = 0; s < radialSegs; s++) {
+      const a = (s / radialSegs) * Math.PI * 2;
+      positions.push(Math.cos(a) * radius, y, Math.sin(a) * radius + bendZ);
+    }
+  }
+
+  for (let r = 0; r < rings; r++) {
+    for (let s = 0; s < radialSegs; s++) {
+      const next = (s + 1) % radialSegs;
+      const a = r * radialSegs + s;
+      const b = r * radialSegs + next;
+      const c = (r + 1) * radialSegs + next;
+      const d = (r + 1) * radialSegs + s;
+      indices.push(a, b, c, a, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createLushCanopyGeometry(): THREE.BufferGeometry {
+  const lobes: [number, number, number, number][] = [
+    [0, 0.08, 0, 0.72],
+    [-0.44, -0.06, 0.28, 0.56],
+    [0.45, -0.02, -0.22, 0.58],
+    [0.06, 0.36, -0.08, 0.54],
+  ];
+  const positions: number[] = [];
+  const indices: number[] = [];
+  let offset = 0;
+
+  for (const [lx, ly, lz, radius] of lobes) {
+    const ico = new THREE.IcosahedronGeometry(radius, 1);
+    const nonIdx = ico.toNonIndexed();
+    const posAttr = nonIdx.getAttribute('position');
+    for (let i = 0; i < posAttr.count; i++) {
+      positions.push(
+        posAttr.getX(i) + lx,
+        posAttr.getY(i) * 0.88 + ly,
+        posAttr.getZ(i) + lz
+      );
+      indices.push(offset++);
+    }
+    nonIdx.dispose();
+    ico.dispose();
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function createPalmFrondCrownGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
-  const frondCount = 7;
+  const tiers = [
+    {
+      count: 6,
+      phase: 0,
+      segs: [
+        { r: 0.02, y: 0.04, w: 0.085 },
+        { r: 0.38, y: 0.20, w: 0.21 },
+        { r: 0.76, y: 0.0, w: 0.15 },
+        { r: 1.08, y: -0.42, w: 0.02 },
+      ],
+    },
+    {
+      count: 3,
+      phase: 0.52,
+      segs: [
+        { r: 0.02, y: 0.1, w: 0.07 },
+        { r: 0.28, y: 0.32, w: 0.15 },
+        { r: 0.58, y: 0.22, w: 0.11 },
+        { r: 0.82, y: -0.06, w: 0.02 },
+      ],
+    },
+  ];
 
   let vOffset = 0;
-  for (let f = 0; f < frondCount; f++) {
-    const angle = (f / frondCount) * Math.PI * 2 + (f % 2) * 0.14;
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    const perpX = -sin;
-    const perpZ = cos;
+  for (const tier of tiers) {
+    for (let f = 0; f < tier.count; f++) {
+      const angle = (f / tier.count) * Math.PI * 2 + tier.phase;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const perpX = -sin;
+      const perpZ = cos;
 
-    // 4-segment arching leaf blade
-    const segs = [
-      { r: 0.02, y: 0.05, w: 0.08 },
-      { r: 0.34, y: 0.18, w: 0.19 },
-      { r: 0.68, y: 0.02, w: 0.14 },
-      { r: 0.98, y: -0.34, w: 0.02 },
-    ];
+      for (let s = 0; s < tier.segs.length; s++) {
+        const p = tier.segs[s];
+        const cx = cos * p.r;
+        const cz = sin * p.r;
+        positions.push(
+          cx - perpX * p.w, p.y, cz - perpZ * p.w,
+          cx + perpX * p.w, p.y, cz + perpZ * p.w
+        );
+      }
 
-    for (let s = 0; s < segs.length; s++) {
-      const p = segs[s];
-      const cx = cos * p.r;
-      const cz = sin * p.r;
-      positions.push(
-        cx - perpX * p.w, p.y, cz - perpZ * p.w,
-        cx + perpX * p.w, p.y, cz + perpZ * p.w
-      );
+      for (let s = 0; s < tier.segs.length - 1; s++) {
+        const a = vOffset + s * 2;
+        const b = vOffset + (s + 1) * 2;
+        indices.push(a, a + 1, b + 1, a, b + 1, b);
+      }
+      vOffset += tier.segs.length * 2;
     }
-
-    for (let s = 0; s < segs.length - 1; s++) {
-      const a = vOffset + s * 2;
-      const b = vOffset + (s + 1) * 2;
-      indices.push(a, a + 1, b + 1, a, b + 1, b);
-    }
-    vOffset += segs.length * 2;
   }
 
   const geo = new THREE.BufferGeometry();
@@ -110,31 +266,126 @@ export function ChennaiLandmarks({
   const minuteHandRef = useRef<THREE.Group>(null);
   const palmTrunkRef = useRef<THREE.InstancedMesh>(null);
   const palmCrownRef = useRef<THREE.InstancedMesh>(null);
+  const palmCoconutRef = useRef<THREE.InstancedMesh>(null);
   const neemTrunkRef = useRef<THREE.InstancedMesh>(null);
   const neemCrownRef = useRef<THREE.InstancedMesh>(null);
+  const flowerBushRef = useRef<THREE.InstancedMesh>(null);
+  const flowerBloomRef = useRef<THREE.InstancedMesh>(null);
 
   const denseWallRef = useRef<THREE.InstancedMesh>(null);
+  const denseWallMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const denseRoofRef = useRef<THREE.InstancedMesh>(null);
   const denseTankRef = useRef<THREE.InstancedMesh>(null);
+  const densePenthouseRef = useRef<THREE.InstancedMesh>(null);
+  const denseAwningRef = useRef<THREE.InstancedMesh>(null);
 
   const denseBuildings = useMemo(() => generateDenseCityBuildings(), []);
   const tankBuildings = useMemo(
     () => denseBuildings.filter((b) => b.hasWaterTank),
     [denseBuildings]
   );
+  const penthouseBuildings = useMemo(
+    () => denseBuildings.filter((_, i) => i % 2 === 0 || i % 5 === 0),
+    [denseBuildings]
+  );
+  const awningBuildings = useMemo(
+    () => denseBuildings.filter((_, i) => i % 5 === 1 || i % 5 === 3),
+    [denseBuildings]
+  );
 
   const trees = useMemo(() => generateChennaiTrees(), []);
   const palmTrees = useMemo(() => trees.filter((t) => t.type === 'palm'), [trees]);
   const neemTrees = useMemo(() => trees.filter((t) => t.type === 'neem'), [trees]);
+  const shrubs = useMemo(() => {
+    const spots: { x: number; z: number; scale: number; bloomColor: number; bushColor: number }[] = [];
+    const bloomPalette = [0xe11d48, 0xdb2777, 0xf59e0b, 0xf97316, 0xf43f5e, 0xa855f7];
+    const bushPalette = [0x2f7d36, 0x3b8e42, 0x266b2d, 0x459a49];
+
+    // Semmozhi Poonga floral rings
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const rad = i % 2 === 0 ? 3.35 : 4.25;
+      spots.push({
+        x: -8.5 + Math.cos(a) * rad,
+        z: -5.8 + Math.sin(a) * rad,
+        scale: 0.72 + (i % 3) * 0.14,
+        bloomColor: bloomPalette[i % bloomPalette.length],
+        bushColor: bushPalette[i % bushPalette.length],
+      });
+    }
+    // Guindy National Park perimeter flora
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2 + 0.18;
+      const radX = 3.8 + (i % 3) * 1.15;
+      const radZ = 3.6 + ((i + 1) % 3) * 1.05;
+      spots.push({
+        x: -0.4 + Math.cos(a) * radX,
+        z: 28.0 + Math.sin(a) * radZ,
+        scale: 0.78 + (i % 4) * 0.12,
+        bloomColor: bloomPalette[(i + 2) % bloomPalette.length],
+        bushColor: bushPalette[i % bushPalette.length],
+      });
+    }
+    // Kapaleeshwarar Temple garden borders
+    [
+      [12.1, 3.0], [12.1, 13.0], [22.4, 3.0], [22.4, 13.0],
+      [14.2, 2.8], [20.2, 2.8], [14.2, 13.2], [20.2, 13.2],
+    ].forEach(([sx, sz], i) => {
+      spots.push({
+        x: sx,
+        z: sz,
+        scale: 0.8,
+        bloomColor: bloomPalette[(i + 1) % bloomPalette.length],
+        bushColor: bushPalette[i % bushPalette.length],
+      });
+    });
+    // Marina Promenade & Riverbank lush shrubs (clear of bridges & water)
+    const parkX = [-33, -22, -10, -5, 4, 15, 20, 26.2];
+    parkX.forEach((px, i) => {
+      spots.push({
+        x: px,
+        z: -15.8 - (i % 2) * 0.25,
+        scale: 0.75 + (i % 3) * 0.15,
+        bloomColor: bloomPalette[i % bloomPalette.length],
+        bushColor: bushPalette[i % bushPalette.length],
+      });
+      spots.push({
+        x: px + 1.2,
+        z: 15.6 + (i % 2) * 0.25,
+        scale: 0.76 + ((i + 1) % 3) * 0.14,
+        bloomColor: bloomPalette[(i + 3) % bloomPalette.length],
+        bushColor: bushPalette[(i + 1) % bushPalette.length],
+      });
+    });
+    // Add flowering shrubs near selected neem/palm street pockets
+    trees.filter((_, idx) => idx % 4 === 0).slice(0, 32).forEach((t, i) => {
+      spots.push({
+        x: t.x + Math.cos(t.rotY) * 0.45,
+        z: t.z + Math.sin(t.rotY) * 0.45,
+        scale: 0.65 + (i % 3) * 0.1,
+        bloomColor: bloomPalette[i % bloomPalette.length],
+        bushColor: bushPalette[i % bushPalette.length],
+      });
+    });
+    return spots;
+  }, [trees]);
+
+  const denseFacadeTex = useMemo(() => createDenseFacadeTextures(), []);
+  const palmTrunkGeo = useMemo(() => createCurvedPalmTrunkGeometry(), []);
   const palmCrownGeo = useMemo(() => createPalmFrondCrownGeometry(), []);
+  const neemCrownGeo = useMemo(() => createLushCanopyGeometry(), []);
   const napierCheckerTex = useMemo(() => createNapierCheckerTexture(), []);
 
   useEffect(() => {
     return () => {
+      denseFacadeTex.map.dispose();
+      denseFacadeTex.emissiveMap.dispose();
+      palmTrunkGeo.dispose();
       palmCrownGeo.dispose();
+      neemCrownGeo.dispose();
       napierCheckerTex.dispose();
     };
-  }, [palmCrownGeo, napierCheckerTex]);
+  }, [denseFacadeTex, palmTrunkGeo, palmCrownGeo, neemCrownGeo, napierCheckerTex]);
 
   // Populate dense instanced residential/commercial fabric
   useEffect(() => {
@@ -184,11 +435,58 @@ export function ChennaiLandmarks({
       });
       denseTankRef.current.instanceMatrix.needsUpdate = true;
     }
-  }, [denseBuildings, tankBuildings]);
 
-  // Populate coconut palms & neem trees
+    if (densePenthouseRef.current) {
+      penthouseBuildings.forEach((b, i) => {
+        const roofH = b.hasTerracottaRoof ? 0.24 : 0.14;
+        const pw = Math.min(0.68, b.w * 0.36);
+        const pd = Math.min(0.68, b.d * 0.36);
+        const ph = 0.26 + (i % 3) * 0.06;
+        dummy.position.set(
+          b.x - b.w * 0.14,
+          b.h + roofH + ph * 0.5,
+          b.z - b.d * 0.12
+        );
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(pw, ph, pd);
+        dummy.updateMatrix();
+        densePenthouseRef.current!.setMatrixAt(i, dummy.matrix);
+        color.setHex(i % 2 === 0 ? 0xe5dfd3 : 0xd2cbc0);
+        densePenthouseRef.current!.setColorAt(i, color);
+      });
+      densePenthouseRef.current.instanceMatrix.needsUpdate = true;
+      if (densePenthouseRef.current.instanceColor) {
+        densePenthouseRef.current.instanceColor.needsUpdate = true;
+      }
+    }
+
+    if (denseAwningRef.current) {
+      const awningColors = [0xd95f43, 0x2f858d, 0xe3a83b, 0x346ca6, 0x3e8c5f];
+      awningBuildings.forEach((b, i) => {
+        const sideSign = i % 2 === 0 ? 1 : -1;
+        dummy.position.set(
+          b.x,
+          0.64,
+          b.z + sideSign * (b.d * 0.5 + 0.11)
+        );
+        dummy.rotation.set(sideSign * 0.18, 0, 0);
+        dummy.scale.set(b.w * 0.78, 0.08, 0.24);
+        dummy.updateMatrix();
+        denseAwningRef.current!.setMatrixAt(i, dummy.matrix);
+        color.setHex(awningColors[i % awningColors.length]);
+        denseAwningRef.current!.setColorAt(i, color);
+      });
+      denseAwningRef.current.instanceMatrix.needsUpdate = true;
+      if (denseAwningRef.current.instanceColor) {
+        denseAwningRef.current.instanceColor.needsUpdate = true;
+      }
+    }
+  }, [denseBuildings, tankBuildings, penthouseBuildings, awningBuildings]);
+
+  // Populate coconut palms, coconuts, neem trees & flowering shrubs
   useEffect(() => {
     const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
     const palmColors = [
       new THREE.Color(0x419444),
       new THREE.Color(0x4ea64e),
@@ -204,27 +502,39 @@ export function ChennaiLandmarks({
     if (palmTrunkRef.current && palmCrownRef.current) {
       palmTrees.forEach((t, i) => {
         const s = t.scale;
-        dummy.position.set(t.x, 1.18 * s, t.z);
-        dummy.rotation.set(0.05, t.rotY, 0.04);
+        dummy.position.set(t.x, 0, t.z);
+        dummy.rotation.set(0, t.rotY, 0);
         dummy.scale.set(s, s, s);
         dummy.updateMatrix();
         palmTrunkRef.current!.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(
-          t.x + Math.sin(t.rotY) * 0.08,
-          2.35 * s,
-          t.z + Math.cos(t.rotY) * 0.08
-        );
+        const tipOffset = 0.24 * s;
+        const crownX = t.x + Math.sin(t.rotY) * tipOffset;
+        const crownY = 2.35 * s;
+        const crownZ = t.z + Math.cos(t.rotY) * tipOffset;
+
+        dummy.position.set(crownX, crownY, crownZ);
         dummy.rotation.set(0, t.rotY, 0);
         dummy.scale.set(s * 1.15, s * 1.05, s * 1.15);
         dummy.updateMatrix();
         palmCrownRef.current!.setMatrixAt(i, dummy.matrix);
         palmCrownRef.current!.setColorAt(i, palmColors[i % palmColors.length]);
+
+        if (palmCoconutRef.current) {
+          dummy.position.set(crownX, crownY - 0.14 * s, crownZ);
+          dummy.rotation.set(0, t.rotY + 0.4, 0);
+          dummy.scale.set(s * 1.2, s * 0.9, s * 1.2);
+          dummy.updateMatrix();
+          palmCoconutRef.current.setMatrixAt(i, dummy.matrix);
+        }
       });
       palmTrunkRef.current.instanceMatrix.needsUpdate = true;
       palmCrownRef.current.instanceMatrix.needsUpdate = true;
       if (palmCrownRef.current.instanceColor) {
         palmCrownRef.current.instanceColor.needsUpdate = true;
+      }
+      if (palmCoconutRef.current) {
+        palmCoconutRef.current.instanceMatrix.needsUpdate = true;
       }
     }
 
@@ -237,9 +547,9 @@ export function ChennaiLandmarks({
         dummy.updateMatrix();
         neemTrunkRef.current!.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(t.x, 1.55 * s, t.z);
+        dummy.position.set(t.x, 1.48 * s, t.z);
         dummy.rotation.set(0, t.rotY, 0);
-        dummy.scale.set(s, s * 0.92, s);
+        dummy.scale.set(s, s * 0.94, s);
         dummy.updateMatrix();
         neemCrownRef.current!.setMatrixAt(i, dummy.matrix);
         neemCrownRef.current!.setColorAt(i, neemColors[i % neemColors.length]);
@@ -250,10 +560,43 @@ export function ChennaiLandmarks({
         neemCrownRef.current.instanceColor.needsUpdate = true;
       }
     }
-  }, [palmTrees, neemTrees]);
+
+    if (flowerBushRef.current && flowerBloomRef.current) {
+      shrubs.forEach((sh, i) => {
+        const s = sh.scale;
+        dummy.position.set(sh.x, 0.16 * s, sh.z);
+        dummy.rotation.set(0, i * 0.9, 0);
+        dummy.scale.set(s * 1.15, s * 0.85, s * 1.15);
+        dummy.updateMatrix();
+        flowerBushRef.current!.setMatrixAt(i, dummy.matrix);
+        color.setHex(sh.bushColor);
+        flowerBushRef.current!.setColorAt(i, color);
+
+        dummy.position.set(sh.x, 0.25 * s, sh.z);
+        dummy.rotation.set(0.2, i * 1.1, 0);
+        dummy.scale.set(s * 0.9, s * 0.72, s * 0.9);
+        dummy.updateMatrix();
+        flowerBloomRef.current!.setMatrixAt(i, dummy.matrix);
+        color.setHex(sh.bloomColor);
+        flowerBloomRef.current!.setColorAt(i, color);
+      });
+      flowerBushRef.current.instanceMatrix.needsUpdate = true;
+      flowerBloomRef.current.instanceMatrix.needsUpdate = true;
+      if (flowerBushRef.current.instanceColor) {
+        flowerBushRef.current.instanceColor.needsUpdate = true;
+      }
+      if (flowerBloomRef.current.instanceColor) {
+        flowerBloomRef.current.instanceColor.needsUpdate = true;
+      }
+    }
+  }, [palmTrees, neemTrees, shrubs]);
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
+    if (denseWallMatRef.current) {
+      denseWallMatRef.current.emissiveIntensity =
+        nightFactorRef.current * 0.95 * (1 - monsoonFactorRef.current * 0.18);
+    }
     if (beamGroupRef.current) {
       beamGroupRef.current.rotation.y = t * 0.65;
       LIGHTHOUSE_BEAM_MAT.opacity =
@@ -314,12 +657,42 @@ export function ChennaiLandmarks({
           position={[-4.74, 0.58, 0]}
           material={BUILDING_MATERIALS.templeStripeWall}
         />
+        {/* East compound wall flanking open ghat entrance */}
+        <InkBox
+          args={[0.32, 0.92, 2.8]}
+          position={[4.74, 0.58, -3.1]}
+          material={BUILDING_MATERIALS.templeStripeWall}
+        />
+        <InkBox
+          args={[0.32, 0.92, 2.8]}
+          position={[4.74, 0.58, 3.1]}
+          material={BUILDING_MATERIALS.templeStripeWall}
+        />
+        {[
+          [-4.74, -4.5],
+          [-4.74, 4.5],
+          [4.74, -4.5],
+          [4.74, 4.5],
+        ].map(([cx, cz], idx) => (
+          <InkCone
+            key={`tc_${idx}`}
+            args={[0.36, 0.44, 4]}
+            position={[cx, 1.24, cz]}
+            rotation={[0, Math.PI / 4, 0]}
+            color={PALETTE.templeGold}
+          />
+        ))}
 
-        {/* Main Polychrome West Raja Gopuram */}
+        {/* Main Polychrome West Raja Gopuram + Kudu Cornice Bands */}
         <InkBox args={[2.8, 1.6, 3.4]} position={[-2.8, 1.02, 0]} color={0xf5eee0} />
+        <InkBox args={[0.25, 1.1, 1.15]} position={[-4.12, 0.72, 0]} color={PALETTE.templeGold} />
+        <InkBox args={[2.95, 0.14, 3.55]} position={[-2.8, 1.84, 0]} color={0xfaf6ec} />
         <InkBox args={[2.35, 1.35, 2.8]} position={[-2.8, 2.48, 0]} color={PALETTE.templePink} />
+        <InkBox args={[2.48, 0.12, 2.94]} position={[-2.8, 3.16, 0]} color={0xfaf6ec} />
         <InkBox args={[1.85, 1.2, 2.25]} position={[-2.8, 3.74, 0]} color={0xedd074} />
+        <InkBox args={[1.96, 0.1, 2.38]} position={[-2.8, 4.35, 0]} color={0xfaf6ec} />
         <InkBox args={[1.38, 1.05, 1.7]} position={[-2.8, 4.86, 0]} color={PALETTE.templeTeal} />
+        <InkBox args={[1.48, 0.1, 1.8]} position={[-2.8, 5.4, 0]} color={0xfaf6ec} />
         <InkBox args={[0.92, 0.8, 1.15]} position={[-2.8, 5.78, 0]} color={PALETTE.terracotta} />
         <InkCylinder
           args={[0.42, 0.48, 1.1, 16]}
@@ -327,14 +700,21 @@ export function ChennaiLandmarks({
           rotation={[Math.PI / 2, 0, 0]}
           color={PALETTE.templeGold}
         />
-        {[-0.35, 0, 0.35].map((kz) => (
+        {[-0.42, -0.21, 0, 0.21, 0.42].map((kz) => (
           <InkCone
             key={kz}
-            args={[0.1, 0.36, 12]}
+            args={[0.085, 0.36, 12]}
             position={[-2.8, 6.96, kz]}
             color={0xf5cc60}
           />
         ))}
+
+        {/* Golden Dwajasthambam (Flagstaff) & Pillared Nandi Mandapam */}
+        <InkBox args={[0.48, 0.36, 0.48]} position={[-1.08, 0.38, 0.4]} color={0xe6decb} />
+        <InkCylinder args={[0.055, 0.075, 2.25, 12]} position={[-1.08, 1.62, 0.4]} color={PALETTE.templeGold} />
+        <InkBox args={[0.06, 0.08, 0.48]} position={[-1.08, 2.52, 0.4]} color={0xf5cc60} />
+        <InkBox args={[0.56, 0.45, 0.56]} position={[-0.68, 0.44, 0.4]} color={0xf7f5ef} />
+        <InkCone args={[0.4, 0.36, 4]} position={[-0.68, 0.86, 0.4]} rotation={[0, Math.PI / 4, 0]} color={PALETTE.terracotta} />
 
         {/* Secondary Inner Gopuram */}
         <InkBox args={[1.6, 1.2, 2.0]} position={[-0.2, 0.82, -2.1]} color={0xf4efe4} />
@@ -342,8 +722,18 @@ export function ChennaiLandmarks({
         <InkBox args={[0.9, 0.7, 1.1]} position={[-0.2, 2.65, -2.1]} color={PALETTE.templePink} />
         <InkCone args={[0.4, 0.55, 12]} position={[-0.2, 3.25, -2.1]} color={PALETTE.templeGold} />
 
-        {/* White Pillared Mandapam */}
+        {/* White Pillared Mandapam & Perimeter Colonnade */}
         <InkBox args={[2.5, 1.45, 3.0]} position={[0.15, 0.95, 0.4]} color={0xf7f4ec} />
+        {[-1.12, 1.42].map((px) =>
+          [-0.85, 0.4, 1.65].map((pz) => (
+            <InkCylinder
+              key={`mp_${px}_${pz}`}
+              args={[0.065, 0.075, 1.38, 10]}
+              position={[px, 0.92, pz]}
+              color={0xf5f0e2}
+            />
+          ))
+        )}
         <InkCone
           args={[1.05, 1.15, 4]}
           position={[0.15, 2.25, 0.4]}
@@ -351,12 +741,44 @@ export function ChennaiLandmarks({
           color={PALETTE.templeGold}
         />
 
-        {/* Sacred Teppakulam Temple Tank */}
-        <InkBox args={[3.2, 0.3, 4.3]} position={[3.05, 0.25, 0]} color={0xded6c5} />
-        <mesh position={[3.05, 0.42, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[2.6, 3.7]} />
-          <meshStandardMaterial color={0x4dc1cf} roughness={0.25} />
+        {/* Sacred Teppakulam Temple Tank with Stepped Ghats, Lotus Pads & Deepam Lamps */}
+        <InkBox args={[3.36, 0.24, 4.46]} position={[3.05, 0.22, 0]} color={0xd6cdb8} />
+        <InkBox args={[3.04, 0.28, 4.14]} position={[3.05, 0.28, 0]} color={0xe6dfd0} />
+        <mesh position={[3.05, 0.43, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[2.55, 3.65]} />
+          <meshStandardMaterial color={0x42b9c9} roughness={0.22} />
         </mesh>
+        {[
+          [2.35, -1.05],
+          [3.7, -0.82],
+          [2.25, 0.95],
+          [3.68, 1.18],
+          [2.48, 0.1],
+        ].map(([lx, lz], idx) => (
+          <group key={`tl_${idx}`} position={[lx, 0.44, lz]}>
+            <mesh rotation={[-Math.PI / 2, 0, 0]}>
+              <circleGeometry args={[0.14, 10]} />
+              <meshStandardMaterial color={0x2f8a4b} roughness={0.75} />
+            </mesh>
+            <mesh position={[0, 0.03, 0]}>
+              <sphereGeometry args={[0.048, 6, 6]} />
+              <meshStandardMaterial color={0xf472b6} roughness={0.5} />
+            </mesh>
+          </group>
+        ))}
+        {[
+          [1.52, -2.0],
+          [4.58, -2.0],
+          [1.52, 2.0],
+          [4.58, 2.0],
+        ].map(([dx, dz], idx) => (
+          <group key={`dl_${idx}`} position={[dx, 0.38, dz]}>
+            <InkCylinder args={[0.055, 0.08, 0.36, 8]} position={[0, 0.18, 0]} color={0xd6cdb8} />
+            <mesh position={[0, 0.42, 0]} material={LAMP_BULB_MAT}>
+              <sphereGeometry args={[0.075, 8, 8]} />
+            </mesh>
+          </group>
+        ))}
         <InkBox args={[0.78, 0.65, 0.78]} position={[3.05, 0.72, 0]} color={0xf7f5ef} />
         <InkCone
           args={[0.58, 0.55, 4]}
@@ -821,7 +1243,7 @@ export function ChennaiLandmarks({
         </group>
       ))}
 
-      {/* DENSE INSTANCED URBAN BUILDINGS + TERRACOTTA/FLAT ROOFS + WATER TANKS */}
+      {/* DENSE INSTANCED URBAN BUILDINGS + WINDOWS + AWNINGS + PENTHOUSES + WATER TANKS */}
       <instancedMesh
         ref={denseWallRef}
         args={[undefined, undefined, denseBuildings.length]}
@@ -829,7 +1251,16 @@ export function ChennaiLandmarks({
         receiveShadow
       >
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color={0xffffff} roughness={0.78} metalness={0.03} />
+        <meshStandardMaterial
+          ref={denseWallMatRef}
+          color={0xffffff}
+          map={denseFacadeTex.map}
+          emissive={0xffffff}
+          emissiveMap={denseFacadeTex.emissiveMap}
+          emissiveIntensity={0}
+          roughness={0.78}
+          metalness={0.04}
+        />
       </instancedMesh>
       <instancedMesh
         ref={denseRoofRef}
@@ -841,6 +1272,22 @@ export function ChennaiLandmarks({
         <meshStandardMaterial color={0xffffff} roughness={0.82} metalness={0.03} />
       </instancedMesh>
       <instancedMesh
+        ref={densePenthouseRef}
+        args={[undefined, undefined, penthouseBuildings.length]}
+        castShadow
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.8} metalness={0.04} />
+      </instancedMesh>
+      <instancedMesh
+        ref={denseAwningRef}
+        args={[undefined, undefined, awningBuildings.length]}
+        castShadow
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.75} metalness={0.02} />
+      </instancedMesh>
+      <instancedMesh
         ref={denseTankRef}
         args={[undefined, BUILDING_MATERIALS.waterTankBlack, tankBuildings.length]}
         castShadow
@@ -848,13 +1295,12 @@ export function ChennaiLandmarks({
         <cylinderGeometry args={[0.14, 0.14, 0.24, 12]} />
       </instancedMesh>
 
-      {/* INSTANCED COCONUT PALMS WITH ARCHED FRONDS */}
+      {/* INSTANCED COCONUT PALMS WITH CURVED TRUNKS, COCONUTS & 2-TIER ARCHED FRONDS */}
       <instancedMesh
         ref={palmTrunkRef}
-        args={[undefined, undefined, palmTrees.length]}
+        args={[palmTrunkGeo, undefined, palmTrees.length]}
         castShadow
       >
-        <cylinderGeometry args={[0.06, 0.12, 2.35, 10]} />
         <meshStandardMaterial color={0x8a6d50} roughness={0.92} />
       </instancedMesh>
       <instancedMesh
@@ -868,8 +1314,15 @@ export function ChennaiLandmarks({
           side={THREE.DoubleSide}
         />
       </instancedMesh>
+      <instancedMesh
+        ref={palmCoconutRef}
+        args={[undefined, undefined, palmTrees.length]}
+      >
+        <icosahedronGeometry args={[0.095, 0]} />
+        <meshStandardMaterial color={0x6b4726} roughness={0.88} />
+      </instancedMesh>
 
-      {/* INSTANCED LUSH NEEM / SHADE TREES */}
+      {/* INSTANCED LUSH MULTI-LOBE NEEM / SHADE TREES */}
       <instancedMesh
         ref={neemTrunkRef}
         args={[undefined, undefined, neemTrees.length]}
@@ -880,11 +1333,27 @@ export function ChennaiLandmarks({
       </instancedMesh>
       <instancedMesh
         ref={neemCrownRef}
-        args={[undefined, undefined, neemTrees.length]}
+        args={[neemCrownGeo, undefined, neemTrees.length]}
         castShadow
       >
-        <icosahedronGeometry args={[0.88, 1]} />
         <meshStandardMaterial color={0xffffff} roughness={0.84} />
+      </instancedMesh>
+
+      {/* INSTANCED TROPICAL SHRUBS & FLOWERING BUSHES */}
+      <instancedMesh
+        ref={flowerBushRef}
+        args={[undefined, undefined, shrubs.length]}
+        castShadow
+      >
+        <dodecahedronGeometry args={[0.24, 0]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.88} />
+      </instancedMesh>
+      <instancedMesh
+        ref={flowerBloomRef}
+        args={[undefined, undefined, shrubs.length]}
+      >
+        <icosahedronGeometry args={[0.14, 0]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.72} />
       </instancedMesh>
 
       {/* STREETLAMPS */}
