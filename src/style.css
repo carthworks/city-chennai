@@ -1045,6 +1045,45 @@ body.night .howto-num {
   color: #141926;
 }
 
+.welcome-author-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hair);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.welcome-author-name {
+  color: var(--text-main);
+  font-weight: 500;
+}
+
+.welcome-author-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.welcome-author-links a {
+  color: #0f766e;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.welcome-author-links a:hover {
+  text-decoration: underline;
+}
+
+body.night .welcome-author-links a {
+  color: #38bdf8;
+}
+
 .welcome-auto-footer {
   margin-top: 12px;
 }

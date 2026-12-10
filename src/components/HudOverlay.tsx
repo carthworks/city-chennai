@@ -876,6 +876,21 @@ export function HudOverlay({
                 : 'Explore Singara Chennai'}
             </button>
 
+            <div className="welcome-author-row">
+              <span className="welcome-author-name">Built by Karthikeyan T</span>
+              <span className="welcome-author-links">
+                <a
+                  href="https://github.com/carthworks"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  github.com/carthworks ↗
+                </a>
+                <span className="welcome-author-sep">&middot;</span>
+                <a href="tel:9486772206">9486772206</a>
+              </span>
+            </div>
+
             {welcomeAutoDismiss && (
               <div className="welcome-auto-footer">
                 <div className="welcome-footer-note">
