@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CATEGORY_META, CHENNAI_LANDMARKS } from '../data/chennaiLayout';
 import type { AudioZoneName } from '../audio/chennaiSoundscape';
 import type {
@@ -42,6 +42,9 @@ interface HudOverlayProps {
   stats: SimStats;
   pinRefs: React.MutableRefObject<Record<number, HTMLButtonElement | null>>;
 }
+
+const WELCOME_AUTO_MS = 7000;
+const WELCOME_EXIT_MS = 360;
 
 const TIME_PRESETS = [
   { label: 'Dawn', hour: 6.0 },
@@ -110,7 +113,88 @@ export function HudOverlay({
 }: HudOverlayProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [atmosphereOpen, setAtmosphereOpen] = useState(false);
-  const [aboutOpen, setAboutOpen] = useState(false);
+  const [howToOpen, setHowToOpen] = useState(true);
+  const [welcomeAutoDismiss, setWelcomeAutoDismiss] = useState(true);
+  const [welcomePaused, setWelcomePaused] = useState(false);
+  const [welcomeExiting, setWelcomeExiting] = useState(false);
+  const [howToPulse, setHowToPulse] = useState(false);
+  const [welcomeProgress, setWelcomeProgress] = useState(1);
+
+  const remainingMsRef = useRef(WELCOME_AUTO_MS);
+  const exitTimerRef = useRef<number | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+
+  const dismissWelcome = useCallback(
+    (triggerPulse: boolean) => {
+      if (!howToOpen || welcomeExiting) return;
+      setWelcomeExiting(true);
+      if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = window.setTimeout(() => {
+        setHowToOpen(false);
+        setWelcomeExiting(false);
+        setWelcomeAutoDismiss(false);
+        if (triggerPulse) {
+          setHowToPulse(true);
+          if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
+          pulseTimerRef.current = window.setTimeout(() => {
+            setHowToPulse(false);
+          }, 1400);
+        }
+      }, WELCOME_EXIT_MS);
+    },
+    [howToOpen, welcomeExiting]
+  );
+
+  const openHowTo = useCallback(() => {
+    if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
+    setDropdownOpen(false);
+    setAtmosphereOpen(false);
+    setWelcomeAutoDismiss(false);
+    setWelcomeExiting(false);
+    setWelcomePaused(false);
+    setHowToPulse(false);
+    setHowToOpen(true);
+  }, []);
+
+  // Auto-dismiss startup welcome slide unless hovered
+  useEffect(() => {
+    if (!howToOpen || !welcomeAutoDismiss || welcomeExiting || welcomePaused) {
+      return;
+    }
+    let last = performance.now();
+    const id = window.setInterval(() => {
+      const now = performance.now();
+      const dt = now - last;
+      last = now;
+      remainingMsRef.current = Math.max(0, remainingMsRef.current - dt);
+      setWelcomeProgress(remainingMsRef.current / WELCOME_AUTO_MS);
+      if (remainingMsRef.current <= 0) {
+        window.clearInterval(id);
+        dismissWelcome(true);
+      }
+    }, 50);
+    return () => window.clearInterval(id);
+  }, [howToOpen, welcomeAutoDismiss, welcomeExiting, welcomePaused, dismissWelcome]);
+
+  // Close Welcome / How-To slide on Escape
+  useEffect(() => {
+    if (!howToOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        dismissWelcome(welcomeAutoDismiss);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [howToOpen, welcomeAutoDismiss, dismissWelcome]);
+
+  // Cleanup timers on unmount
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
+      if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
+    };
+  }, []);
 
   const simClock = formatSimTime(timeOfDay);
   const phase = getTimePhase(timeOfDay);
@@ -187,14 +271,10 @@ export function HudOverlay({
               </button>
               <button
                 type="button"
-                className="pill-btn"
-                onClick={() => {
-                  setDropdownOpen(false);
-                  setAtmosphereOpen(false);
-                  setAboutOpen(true);
-                }}
+                className={`pill-btn${howToPulse ? ' howto-pulse' : ''}`}
+                onClick={openHowTo}
               >
-                Guide
+                How to
               </button>
 
               {dropdownOpen && (
@@ -669,19 +749,74 @@ export function HudOverlay({
         </button>
       </div>
 
-      {/* About Modal */}
-      {aboutOpen && (
-        <div className="modal-backdrop" onClick={() => setAboutOpen(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      {/* Startup Welcome & "How to" Slide */}
+      {howToOpen && (
+        <div
+          className={`modal-backdrop welcome-backdrop${
+            welcomeExiting ? ' exiting' : ''
+          }`}
+          onClick={() => dismissWelcome(welcomeAutoDismiss)}
+        >
+          <div
+            className={`modal-card welcome-card${
+              welcomeExiting ? ' exiting' : ''
+            }`}
+            onClick={(e) => e.stopPropagation()}
+            onMouseEnter={() => setWelcomePaused(true)}
+            onMouseLeave={() => setWelcomePaused(false)}
+          >
+            <div className="welcome-top-row">
+              <span className="welcome-kicker">
+                {welcomeAutoDismiss
+                  ? 'WELCOME · SINGARA CHENNAI'
+                  : 'HOW TO EXPLORE'}
+              </span>
+              <button
+                type="button"
+                className="inspector-close"
+                onClick={() => dismissWelcome(welcomeAutoDismiss)}
+                aria-label="Close welcome guide"
+              >
+                ×
+              </button>
+            </div>
+
             <h2>Singara Chennai — City Non-Sleeps</h2>
             <p>
-              Explore an interactive 3D Glass Globe of Chennai (North ↑):
-              Chennai Central &amp; Ripon Building north of the Cooum River,
-              Napier Bridge &amp; Chepauk Stadium, curved CMRL Metro viaducts,
-              Santhome Basilica, Kapaleeshwarar Temple &amp; LIC Building,
-              Marina Beach waves &amp; stalls, Guindy National Park, TIDEL Park,
-              flights from Tambaram Airport, and Spatial Sound.
+              Explore an interactive 3D Glass Globe of Chennai (North ↑), moving
+              in real time from Chennai Central &amp; Marina Beach to Kathipara,
+              Guindy, TIDEL Park, and Tambaram Airport.
             </p>
+
+            <div className="howto-steps">
+              <div className="howto-step">
+                <span className="howto-num">1</span>
+                <div>
+                  <strong>Navigate:</strong> Drag to orbit, scroll to zoom,{' '}
+                  <span className="kbd">WASD</span> to roam,{' '}
+                  <span className="kbd">G</span> for Glass Globe.
+                </div>
+              </div>
+              <div className="howto-step">
+                <span className="howto-num">2</span>
+                <div>
+                  <strong>Click &amp; Ride Along:</strong> Tap 15 landmarks (
+                  <span className="kbd">1–9</span>) or any auto, bus, metro,
+                  train, or plane and press <span className="kbd">F</span>.
+                </div>
+              </div>
+              <div className="howto-step">
+                <span className="howto-num">3</span>
+                <div>
+                  <strong>Time, Rain &amp; Sound:</strong> Scrub 24h sky (
+                  <span className="kbd">N</span> / Live IST), trigger Monsoon (
+                  <span className="kbd">M</span>), Tilt-Shift (
+                  <span className="kbd">T</span>), or Spatial Audio (
+                  <span className="kbd">U</span>).
+                </div>
+              </div>
+            </div>
+
             <div className="shortcut-grid">
               <div className="shortcut-item">
                 <span className="kbd">WASD</span>
@@ -724,14 +859,32 @@ export function HudOverlay({
                 <span>Close / Unfollow</span>
               </div>
             </div>
+
             <button
               type="button"
               className="inspector-btn primary"
               style={{ width: '100%' }}
-              onClick={() => setAboutOpen(false)}
+              onClick={() => dismissWelcome(welcomeAutoDismiss)}
             >
-              Explore Singara Chennai
+              {welcomeAutoDismiss
+                ? 'Start Exploring'
+                : 'Explore Singara Chennai'}
             </button>
+
+            {welcomeAutoDismiss && (
+              <div className="welcome-auto-footer">
+                <div className="welcome-footer-note">
+                  Hides automatically — reopen anytime from{' '}
+                  <strong>How to</strong>.
+                </div>
+                <div className="welcome-progress-track">
+                  <div
+                    className="welcome-progress-bar"
+                    style={{ width: `${Math.round(welcomeProgress * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
