@@ -2,6 +2,10 @@
 
 An interactive, geographically oriented 3D React Three Fiber glass-globe diorama of **Chennai** (North ↑), moving in real time from Park Town and the Bay of Bengal coast to Kathipara, Guindy, OMR, and Tambaram.
 
+[![Singara Chennai — City Non-Sleeps Cover](./cover-image-2027.png)](https://youtu.be/RJsDi3HibVo)
+
+**Demo Video:** https://youtu.be/RJsDi3HibVo
+
 ## Key Features
 
 ### 15 Interactive Landmarks & Districts
