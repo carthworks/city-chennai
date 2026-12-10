@@ -325,6 +325,7 @@ export function App() {
           <TrafficSimulation
             simRegistryRef={simRegistryRef}
             dragStateRef={dragStateRef}
+            monsoonFactorRef={monsoonFactorRef}
             onSelectEntity={handleSelectEntity}
           />
           <BirdsAndWires />

@@ -24,6 +24,7 @@ import { InkBox, InkCone, InkCylinder } from './InkPrimitives';
 interface TrafficSimulationProps {
   simRegistryRef: React.MutableRefObject<SimRegistry>;
   dragStateRef: React.MutableRefObject<DragState>;
+  monsoonFactorRef: React.MutableRefObject<number>;
   onSelectEntity: (entity: SelectedEntity) => void;
 }
 
@@ -49,6 +50,9 @@ interface PedAgent {
   lateralOffset: number;
   phase: number;
   color: THREE.Color;
+  umbrellaColor: THREE.Color;
+  umbrellaDelay: number;
+  umbrellaTilt: number;
 }
 
 interface BuiltEdge {
@@ -115,6 +119,7 @@ function getNeighborhoodAt(x: number, z: number): string {
 export function TrafficSimulation({
   simRegistryRef,
   dragStateRef,
+  monsoonFactorRef,
   onSelectEntity,
 }: TrafficSimulationProps) {
   // Vehicle InstancedMesh refs
@@ -134,6 +139,8 @@ export function TrafficSimulation({
   // Pedestrian InstancedMesh refs
   const pedBodyRef = useRef<THREE.InstancedMesh>(null);
   const pedHeadRef = useRef<THREE.InstancedMesh>(null);
+  const pedUmbrellaCanopyRef = useRef<THREE.InstancedMesh>(null);
+  const pedUmbrellaStickRef = useRef<THREE.InstancedMesh>(null);
 
   // Train car refs (locomotive + 3 coaches)
   const trainCarRefs = useRef<(THREE.Group | null)[]>([]);
@@ -377,11 +384,16 @@ export function TrafficSimulation({
     const colors = [
       0xe07a5f, 0x6b9ac4, 0xf2cc8f, 0x81b29a, 0xf4f1de, 0xc88d9c, 0x95b8d1,
     ];
+    const umbrellaPalette = [
+      0x1e293b, 0xe11d48, 0xeab308, 0x2563eb,
+      0x0d9488, 0xdb2777, 0xf97316, 0x16a34a,
+    ];
     const list: PedAgent[] = [];
     for (let i = 0; i < PEDESTRIAN_COUNT; i++) {
       const pathIdx = i % PEDESTRIAN_PATHS.length;
       const path = PEDESTRIAN_PATHS[pathIdx];
       const segIdx = Math.floor(rand() * path.points.length);
+      const umbHex = umbrellaPalette[Math.floor(rand() * umbrellaPalette.length)];
       list.push({
         pathIdx,
         segIdx,
@@ -390,6 +402,9 @@ export function TrafficSimulation({
         lateralOffset: (rand() - 0.5) * 0.85,
         phase: rand() * Math.PI * 2,
         color: new THREE.Color(colors[i % colors.length]),
+        umbrellaColor: new THREE.Color(umbHex),
+        umbrellaDelay: rand() * 0.38,
+        umbrellaTilt: 0.06 + rand() * 0.12,
       });
     }
     return list;
@@ -415,6 +430,14 @@ export function TrafficSimulation({
       pedestrians.forEach((p, idx) => pedBodyRef.current!.setColorAt(idx, p.color));
       if (pedBodyRef.current.instanceColor) {
         pedBodyRef.current.instanceColor.needsUpdate = true;
+      }
+    }
+    if (pedUmbrellaCanopyRef.current) {
+      pedestrians.forEach((p, idx) =>
+        pedUmbrellaCanopyRef.current!.setColorAt(idx, p.umbrellaColor)
+      );
+      if (pedUmbrellaCanopyRef.current.instanceColor) {
+        pedUmbrellaCanopyRef.current.instanceColor.needsUpdate = true;
       }
     }
   }, [byType, pedestrians]);
@@ -469,6 +492,11 @@ export function TrafficSimulation({
     return o;
   }, []);
   const lightDummy = useMemo(() => new THREE.Object3D(), []);
+  const umbDummy = useMemo(() => {
+    const o = new THREE.Object3D();
+    o.rotation.order = 'YXZ';
+    return o;
+  }, []);
   const planePoint = useMemo(() => new THREE.Vector3(), []);
   const planeTangent = useMemo(() => new THREE.Vector3(), []);
 
@@ -850,7 +878,16 @@ export function TrafficSimulation({
       planeRef.current.rotation.set(pitch, yaw, ps.bank);
     }
 
-    // Update 340 Pedestrians
+    // Update 340 Pedestrians (+ staggered rain umbrellas)
+    const rain = monsoonFactorRef.current;
+    const showUmbrellas = rain > 0.005;
+    if (pedUmbrellaCanopyRef.current) {
+      pedUmbrellaCanopyRef.current.visible = showUmbrellas;
+    }
+    if (pedUmbrellaStickRef.current) {
+      pedUmbrellaStickRef.current.visible = showUmbrellas;
+    }
+
     for (let i = 0; i < pedestrians.length; i++) {
       const p = pedestrians[i];
       const path = PEDESTRIAN_PATHS[p.pathIdx];
@@ -861,7 +898,8 @@ export function TrafficSimulation({
       const dz = b[1] - a[1];
       const segLen = Math.max(0.01, Math.hypot(dx, dz));
 
-      p.t += (p.speed * dt) / segLen;
+      const walkSpeed = p.speed * (1 + 0.22 * rain);
+      p.t += (walkSpeed * dt) / segLen;
       if (p.t >= 1) {
         p.t -= 1;
         p.segIdx = (p.segIdx + 1) % pts.length;
@@ -872,9 +910,10 @@ export function TrafficSimulation({
       const px = a[0] + dx * p.t + nx * p.lateralOffset;
       const pz = a[1] + dz * p.t + nz * p.lateralOffset;
       const bob = Math.abs(Math.sin(elapsed * 8 + p.phase)) * 0.04;
+      const pedYaw = Math.atan2(dx, dz);
 
       dummy.position.set(px, 0.2 + bob, pz);
-      dummy.rotation.set(0, Math.atan2(dx, dz), 0);
+      dummy.rotation.set(0, pedYaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       pedBodyRef.current?.setMatrixAt(i, dummy.matrix);
@@ -882,10 +921,46 @@ export function TrafficSimulation({
       dummy.position.set(px, 0.4 + bob, pz);
       dummy.updateMatrix();
       pedHeadRef.current?.setMatrixAt(i, dummy.matrix);
+
+      if (showUmbrellas) {
+        const open = THREE.MathUtils.clamp(
+          (rain - p.umbrellaDelay) / Math.max(0.01, 1 - p.umbrellaDelay),
+          0,
+          1
+        );
+        const ease = open * open * (3 - 2 * open);
+
+        if (ease <= 0.001) {
+          umbDummy.position.set(px, 0.4, pz);
+          umbDummy.scale.set(0, 0, 0);
+          umbDummy.updateMatrix();
+          pedUmbrellaCanopyRef.current?.setMatrixAt(i, umbDummy.matrix);
+          pedUmbrellaStickRef.current?.setMatrixAt(i, umbDummy.matrix);
+        } else {
+          const handX = px + Math.cos(pedYaw) * 0.045;
+          const handZ = pz - Math.sin(pedYaw) * 0.045;
+          const sway = Math.sin(elapsed * 4 + p.phase) * 0.07 * ease;
+
+          umbDummy.position.set(handX, 0.43 + 0.1 * ease + bob, handZ);
+          umbDummy.rotation.set(p.umbrellaTilt * ease, pedYaw, sway);
+          umbDummy.scale.set(ease, 0.24 + 0.34 * ease, ease);
+          umbDummy.updateMatrix();
+          pedUmbrellaCanopyRef.current?.setMatrixAt(i, umbDummy.matrix);
+
+          umbDummy.position.set(handX, 0.34 + 0.1 * ease + bob, handZ);
+          umbDummy.scale.set(1, ease, 1);
+          umbDummy.updateMatrix();
+          pedUmbrellaStickRef.current?.setMatrixAt(i, umbDummy.matrix);
+        }
+      }
     }
 
     markDirty(pedBodyRef.current);
     markDirty(pedHeadRef.current);
+    if (showUmbrellas) {
+      markDirty(pedUmbrellaCanopyRef.current);
+      markDirty(pedUmbrellaStickRef.current);
+    }
 
     simRegistryRef.current.stats.trainStatus = tr.statusText;
     simRegistryRef.current.stats.planePhase = ps.phaseText;
@@ -1200,6 +1275,28 @@ export function TrafficSimulation({
       >
         <sphereGeometry args={[0.065, 6, 6]} />
         <meshStandardMaterial color={0xf0c9a8} roughness={0.85} />
+      </instancedMesh>
+      <instancedMesh
+        ref={pedUmbrellaCanopyRef}
+        args={[undefined, undefined, PEDESTRIAN_COUNT]}
+        visible={false}
+        castShadow
+      >
+        <sphereGeometry args={[0.22, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.48]} />
+        <meshStandardMaterial
+          color={0xffffff}
+          roughness={0.45}
+          metalness={0.08}
+          side={THREE.DoubleSide}
+        />
+      </instancedMesh>
+      <instancedMesh
+        ref={pedUmbrellaStickRef}
+        args={[undefined, undefined, PEDESTRIAN_COUNT]}
+        visible={false}
+      >
+        <cylinderGeometry args={[0.011, 0.011, 0.34, 6]} />
+        <meshStandardMaterial color={0x1f2937} roughness={0.6} metalness={0.3} />
       </instancedMesh>
     </group>
   );
