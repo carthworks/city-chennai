@@ -1,0 +1,1206 @@
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
+import {
+  METRO_SPLINES,
+  PEDESTRIAN_PATHS,
+  ROAD_EDGES,
+  ROAD_NODES,
+  ROUNDABOUT_CENTER,
+} from '../data/chennaiLayout';
+import type {
+  DragState,
+  SelectedEntity,
+  SimRegistry,
+  VehicleType,
+} from '../types';
+import {
+  BUILDING_MATERIALS,
+  HEADLIGHT_MAT,
+  TAILLIGHT_MAT,
+} from './materials';
+import { InkBox, InkCone, InkCylinder } from './InkPrimitives';
+
+interface TrafficSimulationProps {
+  simRegistryRef: React.MutableRefObject<SimRegistry>;
+  dragStateRef: React.MutableRefObject<DragState>;
+  onSelectEntity: (entity: SelectedEntity) => void;
+}
+
+interface VehicleAgent {
+  id: string;
+  label: string;
+  type: VehicleType;
+  typeIndex: number; // index within its type's InstancedMesh
+  edgeIdx: number;
+  t: number; // 0..1 along current edge
+  baseSpeed: number; // units / sec
+  currentSpeed: number;
+  color: THREE.Color;
+  worldPos: THREE.Vector3;
+  yaw: number;
+}
+
+interface PedAgent {
+  pathIdx: number;
+  segIdx: number;
+  t: number;
+  speed: number;
+  lateralOffset: number;
+  phase: number;
+  color: THREE.Color;
+}
+
+interface BuiltEdge {
+  id: string;
+  from: string;
+  to: string;
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  length: number;
+  fx: number;
+  fz: number;
+  laneOffset: number;
+  isRoundabout: boolean;
+  nextEdges: number[];
+}
+
+const VEHICLE_COUNTS: Record<VehicleType, number> = {
+  auto: 28,
+  sedan: 28,
+  hatchback: 24,
+  bus: 14,
+};
+
+const TOTAL_VEHICLES =
+  VEHICLE_COUNTS.auto +
+  VEHICLE_COUNTS.sedan +
+  VEHICLE_COUNTS.hatchback +
+  VEHICLE_COUNTS.bus;
+
+const TOTAL_WHEELS =
+  VEHICLE_COUNTS.auto * 3 +
+  VEHICLE_COUNTS.sedan * 4 +
+  VEHICLE_COUNTS.hatchback * 4 +
+  VEHICLE_COUNTS.bus * 4;
+
+const PEDESTRIAN_COUNT = 340;
+
+function seeded(seed: number): () => number {
+  let s = seed % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+function getNeighborhoodAt(x: number, z: number): string {
+  if (x > 22 && z < 18) return 'Marina / Kamarajar Salai';
+  if (x > 22) return "Besant Nagar / Elliot's";
+  if (z < -20 && x < -15) return 'Park Town / Ripon';
+  if (z < -20 && x < 2) return 'Park Town / Chennai Central';
+  if (z < -20) return 'George Town / Fort';
+  if (z > 19 && x < -10) return 'Kathipara / Guindy';
+  if (z > 19 && x < 10) return 'Guindy National Park';
+  if (z > 19) return 'Taramani / OMR';
+  if (x > 10 && z > 0) return 'Mylapore';
+  if (x > 0 && z <= 0) return 'Royapettah / Anna Salai';
+  if (x <= 0 && z > 0) return 'T. Nagar';
+  return 'Nungambakkam';
+}
+
+export function TrafficSimulation({
+  simRegistryRef,
+  dragStateRef,
+  onSelectEntity,
+}: TrafficSimulationProps) {
+  // Vehicle InstancedMesh refs
+  const autoBodyRef = useRef<THREE.InstancedMesh>(null);
+  const autoRoofRef = useRef<THREE.InstancedMesh>(null);
+  const sedanBodyRef = useRef<THREE.InstancedMesh>(null);
+  const sedanCabinRef = useRef<THREE.InstancedMesh>(null);
+  const hatchBodyRef = useRef<THREE.InstancedMesh>(null);
+  const hatchCabinRef = useRef<THREE.InstancedMesh>(null);
+  const busBodyRef = useRef<THREE.InstancedMesh>(null);
+  const busRoofRef = useRef<THREE.InstancedMesh>(null);
+  const wheelTireRef = useRef<THREE.InstancedMesh>(null);
+  const wheelHubRef = useRef<THREE.InstancedMesh>(null);
+  const headlightRef = useRef<THREE.InstancedMesh>(null);
+  const taillightRef = useRef<THREE.InstancedMesh>(null);
+
+  // Pedestrian InstancedMesh refs
+  const pedBodyRef = useRef<THREE.InstancedMesh>(null);
+  const pedHeadRef = useRef<THREE.InstancedMesh>(null);
+
+  // Train car refs (locomotive + 3 coaches)
+  const trainCarRefs = useRef<(THREE.Group | null)[]>([]);
+  const trainStateRef = useRef({
+    dir: 1, // 1 = Eastbound (+X) on z = -31.8, -1 = Westbound (-X) on z = -34.2
+    x: -36,
+    speed: 6.5,
+    dwellTimer: 0,
+    stoppedAtStation: false,
+    worldPos: new THREE.Vector3(-36, 0.5, -31.8),
+    statusText: 'Approaching Chennai Central',
+  });
+
+  // 4 Articulated CMRL Metro Trains following curved Blue & Green splines
+  const metroCurves = useMemo(() => {
+    const blue = new THREE.CatmullRomCurve3(
+      METRO_SPLINES.blue.points.map((p) => new THREE.Vector3(...p)),
+      false,
+      'catmullrom',
+      0.5
+    );
+    const green = new THREE.CatmullRomCurve3(
+      METRO_SPLINES.green.points.map((p) => new THREE.Vector3(...p)),
+      false,
+      'catmullrom',
+      0.5
+    );
+    return {
+      blue,
+      green,
+      blueLen: blue.getLength(),
+      greenLen: green.getLength(),
+    };
+  }, []);
+
+  const metroCarRefs = useRef<(THREE.Group | null)[][]>([
+    [null, null, null, null],
+    [null, null, null, null],
+    [null, null, null, null],
+    [null, null, null, null],
+  ]);
+
+  const metroStatesRef = useRef([
+    {
+      id: 'metro-blue-0',
+      label: 'CMRL Blue Line #01',
+      line: 'Blue Line' as const,
+      laneOffset: -0.5,
+      u: 0.18,
+      dir: 1,
+      speed: 7.4,
+      dwell: 0,
+      lastStation: -1,
+      stationsU: [...METRO_SPLINES.blue.stationsU],
+      worldPos: new THREE.Vector3(-15.5, 4.07, 25),
+      statusText: 'Northbound · Kathipara → Central',
+    },
+    {
+      id: 'metro-blue-1',
+      label: 'CMRL Blue Line #02',
+      line: 'Blue Line' as const,
+      laneOffset: 0.5,
+      u: 0.82,
+      dir: -1,
+      speed: 7.4,
+      dwell: 0,
+      lastStation: -1,
+      stationsU: [...METRO_SPLINES.blue.stationsU],
+      worldPos: new THREE.Vector3(-8.0, 4.07, -22.5),
+      statusText: 'Southbound · Central → Kathipara',
+    },
+    {
+      id: 'metro-green-0',
+      label: 'CMRL Green Line #01',
+      line: 'Green Line' as const,
+      laneOffset: 0.5,
+      u: 0.22,
+      dir: 1,
+      speed: 7.6,
+      dwell: 0,
+      lastStation: -1,
+      stationsU: [...METRO_SPLINES.green.stationsU],
+      worldPos: new THREE.Vector3(-22, 5.22, 2.0),
+      statusText: 'Eastbound · Koyambedu → Marina',
+    },
+    {
+      id: 'metro-green-1',
+      label: 'CMRL Green Line #02',
+      line: 'Green Line' as const,
+      laneOffset: -0.5,
+      u: 0.8,
+      dir: -1,
+      speed: 7.6,
+      dwell: 0,
+      lastStation: -1,
+      stationsU: [...METRO_SPLINES.green.stationsU],
+      worldPos: new THREE.Vector3(12, 5.22, 0.5),
+      statusText: 'Westbound · Marina → Koyambedu',
+    },
+  ]);
+
+  // Tambaram Airport Aeroplane ref, spline & state
+  const planeRef = useRef<THREE.Group>(null);
+  const planeCurve = useMemo(
+    () =>
+      new THREE.CatmullRomCurve3(
+        [
+          new THREE.Vector3(-36.5, 0.58, 38.8),
+          new THREE.Vector3(-36.5, 0.58, 30.8),
+          new THREE.Vector3(-36.5, 1.05, 22.8),
+          new THREE.Vector3(-27.0, 6.8, 10.0),
+          new THREE.Vector3(-7.0, 14.5, -5.0),
+          new THREE.Vector3(24.0, 19.2, -13.0),
+          new THREE.Vector3(38.0, 19.8, 6.0),
+          new THREE.Vector3(21.0, 17.5, 33.0),
+          new THREE.Vector3(-15.0, 10.5, 45.5),
+          new THREE.Vector3(-36.5, 4.2, 44.5),
+          new THREE.Vector3(-36.5, 1.25, 41.6),
+        ],
+        true,
+        'catmullrom',
+        0.45
+      ),
+    []
+  );
+  const planeStateRef = useRef({
+    u: 0.18,
+    worldPos: new THREE.Vector3(-27, 6.8, 10),
+    prevYaw: 0,
+    bank: 0,
+    phaseText: 'Climbing over Chennai',
+    altitudeM: 220,
+  });
+
+  // Build road graph edges with adjacency
+  const edges = useMemo<BuiltEdge[]>(() => {
+    const nodeMap = new Map(ROAD_NODES.map((n) => [n.id, n]));
+    const built: BuiltEdge[] = ROAD_EDGES.map((e) => {
+      const a = nodeMap.get(e.from)!;
+      const b = nodeMap.get(e.to)!;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = Math.max(0.001, Math.hypot(dx, dz));
+      return {
+        id: e.id,
+        from: e.from,
+        to: e.to,
+        ax: a.x,
+        az: a.z,
+        bx: b.x,
+        bz: b.z,
+        length: len,
+        fx: dx / len,
+        fz: dz / len,
+        laneOffset: e.laneOffset ?? 0.65,
+        isRoundabout: Boolean(e.isRoundabout),
+        nextEdges: [],
+      };
+    });
+
+    for (let i = 0; i < built.length; i++) {
+      const cur = built[i];
+      const candidates: number[] = [];
+      const nonUTurn: number[] = [];
+      for (let j = 0; j < built.length; j++) {
+        if (built[j].from === cur.to) {
+          candidates.push(j);
+          if (built[j].to !== cur.from) {
+            nonUTurn.push(j);
+          }
+        }
+      }
+      cur.nextEdges = nonUTurn.length > 0 ? nonUTurn : candidates;
+    }
+    return built;
+  }, []);
+
+  // Initialize vehicle & pedestrian agents deterministically
+  const { vehicles, byType } = useMemo(() => {
+    const rand = seeded(8821);
+    const list: VehicleAgent[] = [];
+    const grouped: Record<VehicleType, VehicleAgent[]> = {
+      auto: [],
+      sedan: [],
+      hatchback: [],
+      bus: [],
+    };
+
+    const sedanColors = [0xf8fafc, 0xdc4c4c, 0x2b6cb0, 0x2f855a, 0xcbd5e1, 0xe06d53];
+    const hatchColors = [0x4fa3d1, 0xeab308, 0xd95d39, 0x48a98a, 0x8c96b8];
+    const busColors = [0x1d6fa5, 0xd94f3d, 0x2d8a63];
+
+    const spawnType = (type: VehicleType, count: number, prefix: string) => {
+      for (let i = 0; i < count; i++) {
+        const edgeIdx = Math.floor(rand() * edges.length);
+        const t = rand();
+        let hex = 0xfacc15;
+        let baseSpeed = 4.6 + rand() * 1.8;
+        if (type === 'auto') {
+          hex = rand() > 0.25 ? 0xfacc15 : 0xf5b82e;
+          baseSpeed = 4.4 + rand() * 1.4;
+        } else if (type === 'sedan') {
+          hex = sedanColors[i % sedanColors.length];
+          baseSpeed = 5.4 + rand() * 1.8;
+        } else if (type === 'hatchback') {
+          hex = hatchColors[i % hatchColors.length];
+          baseSpeed = 5.1 + rand() * 1.6;
+        } else if (type === 'bus') {
+          hex = busColors[i % busColors.length];
+          baseSpeed = 3.7 + rand() * 0.9;
+        }
+
+        const agent: VehicleAgent = {
+          id: `${type}-${i}`,
+          label: `${prefix} #${String(i + 1).padStart(2, '0')}`,
+          type,
+          typeIndex: i,
+          edgeIdx,
+          t,
+          baseSpeed,
+          currentSpeed: baseSpeed,
+          color: new THREE.Color(hex),
+          worldPos: new THREE.Vector3(),
+          yaw: 0,
+        };
+        list.push(agent);
+        grouped[type].push(agent);
+      }
+    };
+
+    spawnType('auto', VEHICLE_COUNTS.auto, 'Chennai Auto-Rickshaw');
+    spawnType('sedan', VEHICLE_COUNTS.sedan, 'City Sedan');
+    spawnType('hatchback', VEHICLE_COUNTS.hatchback, 'Compact Hatchback');
+    spawnType('bus', VEHICLE_COUNTS.bus, 'MTC City Bus');
+
+    return { vehicles: list, byType: grouped };
+  }, [edges]);
+
+  const pedestrians = useMemo<PedAgent[]>(() => {
+    const rand = seeded(3317);
+    const colors = [
+      0xe07a5f, 0x6b9ac4, 0xf2cc8f, 0x81b29a, 0xf4f1de, 0xc88d9c, 0x95b8d1,
+    ];
+    const list: PedAgent[] = [];
+    for (let i = 0; i < PEDESTRIAN_COUNT; i++) {
+      const pathIdx = i % PEDESTRIAN_PATHS.length;
+      const path = PEDESTRIAN_PATHS[pathIdx];
+      const segIdx = Math.floor(rand() * path.points.length);
+      list.push({
+        pathIdx,
+        segIdx,
+        t: rand(),
+        speed: 1.05 + rand() * 0.65,
+        lateralOffset: (rand() - 0.5) * 0.85,
+        phase: rand() * Math.PI * 2,
+        color: new THREE.Color(colors[i % colors.length]),
+      });
+    }
+    return list;
+  }, []);
+
+  // Apply static instance colors once on mount
+  useEffect(() => {
+    const applyColors = (
+      mesh: THREE.InstancedMesh | null,
+      list: VehicleAgent[]
+    ) => {
+      if (!mesh) return;
+      list.forEach((v, idx) => mesh.setColorAt(idx, v.color));
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    };
+
+    applyColors(autoBodyRef.current, byType.auto);
+    applyColors(sedanBodyRef.current, byType.sedan);
+    applyColors(hatchBodyRef.current, byType.hatchback);
+    applyColors(busBodyRef.current, byType.bus);
+
+    if (pedBodyRef.current) {
+      pedestrians.forEach((p, idx) => pedBodyRef.current!.setColorAt(idx, p.color));
+      if (pedBodyRef.current.instanceColor) {
+        pedBodyRef.current.instanceColor.needsUpdate = true;
+      }
+    }
+  }, [byType, pedestrians]);
+
+  // Expose live lookup & stats to CameraRig / App
+  useEffect(() => {
+    simRegistryRef.current = {
+      getEntityWorldPos: (entityId: string, out: THREE.Vector3) => {
+        if (entityId === 'train-express') {
+          out.copy(trainStateRef.current.worldPos);
+          return true;
+        }
+        if (entityId === 'plane-tambaram') {
+          out.copy(planeStateRef.current.worldPos);
+          return true;
+        }
+        const metro = metroStatesRef.current.find((m) => m.id === entityId);
+        if (metro) {
+          out.copy(metro.worldPos);
+          return true;
+        }
+        const v = vehicles.find((item) => item.id === entityId);
+        if (!v) return false;
+        out.copy(v.worldPos);
+        return true;
+      },
+      getRandomVehicle: () => {
+        if (vehicles.length === 0) return null;
+        const idx = Math.floor(Math.random() * vehicles.length);
+        const v = vehicles[idx];
+        return {
+          entityId: v.id,
+          label: v.label,
+          vehicleType: v.type,
+          speedKmh: Math.round(v.currentSpeed * 7.5),
+        };
+      },
+      stats: {
+        vehicleCount: TOTAL_VEHICLES,
+        pedestrianCount: PEDESTRIAN_COUNT,
+        metroCount: 4,
+        trainStatus: trainStateRef.current.statusText,
+        planePhase: planeStateRef.current.phaseText,
+      },
+    };
+  }, [simRegistryRef, vehicles]);
+
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const wheelDummy = useMemo(() => {
+    const o = new THREE.Object3D();
+    o.rotation.order = 'YXZ';
+    return o;
+  }, []);
+  const lightDummy = useMemo(() => new THREE.Object3D(), []);
+  const planePoint = useMemo(() => new THREE.Vector3(), []);
+  const planeTangent = useMemo(() => new THREE.Vector3(), []);
+
+  useFrame(({ clock }, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    const elapsed = clock.getElapsedTime();
+
+    // Group vehicles by edge for simple headway spacing
+    const edgeOccupancy = new Map<number, VehicleAgent[]>();
+    for (const v of vehicles) {
+      let arr = edgeOccupancy.get(v.edgeIdx);
+      if (!arr) {
+        arr = [];
+        edgeOccupancy.set(v.edgeIdx, arr);
+      }
+      arr.push(v);
+    }
+
+    let totalLightIdx = 0;
+    let totalWheelIdx = 0;
+
+    for (const v of vehicles) {
+      const edge = edges[v.edgeIdx];
+      // Check nearest vehicle ahead on the same edge
+      let targetSpeed = v.baseSpeed;
+      const peers = edgeOccupancy.get(v.edgeIdx);
+      if (peers && peers.length > 1) {
+        for (const other of peers) {
+          if (other === v) continue;
+          const distAlong = (other.t - v.t) * edge.length;
+          if (distAlong > 0 && distAlong < 2.1) {
+            targetSpeed = Math.min(targetSpeed, other.currentSpeed * 0.72);
+          }
+        }
+      }
+      v.currentSpeed += (targetSpeed - v.currentSpeed) * Math.min(1, dt * 6);
+      v.t += (v.currentSpeed * dt) / edge.length;
+
+      if (v.t >= 1) {
+        const overflow = (v.t - 1) * edge.length;
+        const nextList = edge.nextEdges;
+        if (nextList.length > 0) {
+          const pick =
+            nextList[
+              Math.floor(
+                ((v.typeIndex * 7 + Math.floor(elapsed * 3)) % nextList.length)
+              )
+            ];
+          v.edgeIdx = pick;
+          const newEdge = edges[pick];
+          v.t = Math.min(0.95, overflow / newEdge.length);
+        } else {
+          v.t = 0;
+        }
+      }
+
+      const curEdge = edges[v.edgeIdx];
+      // Indian left-hand traffic offset: left vector = (fz, -fx)
+      const lx = curEdge.fz * curEdge.laneOffset;
+      const lz = -curEdge.fx * curEdge.laneOffset;
+
+      let px = curEdge.ax + (curEdge.bx - curEdge.ax) * v.t + lx;
+      let pz = curEdge.az + (curEdge.bz - curEdge.az) * v.t + lz;
+      let yaw = Math.atan2(curEdge.fx, curEdge.fz);
+
+      // Smooth arc projection around Kathipara roundabout center
+      if (curEdge.isRoundabout) {
+        const rx = px - ROUNDABOUT_CENTER.x;
+        const rz = pz - ROUNDABOUT_CENTER.z;
+        const len = Math.max(0.001, Math.hypot(rx, rz));
+        const targetR = ROUNDABOUT_CENTER.radius;
+        const nx = rx / len;
+        const nz = rz / len;
+        px = ROUNDABOUT_CENTER.x + nx * targetR;
+        pz = ROUNDABOUT_CENTER.z + nz * targetR;
+        // Clockwise tangent in XZ: (-nz, nx)
+        yaw = Math.atan2(-nz, nx);
+      }
+
+      v.worldPos.set(px, 0.25, pz);
+      v.yaw = yaw;
+
+      // Update per-type chassis + cabin matrices (raised cleanly onto tires)
+      if (v.type === 'auto') {
+        dummy.position.set(px, 0.25, pz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        autoBodyRef.current?.setMatrixAt(v.typeIndex, dummy.matrix);
+
+        dummy.position.set(px, 0.44, pz);
+        dummy.updateMatrix();
+        autoRoofRef.current?.setMatrixAt(v.typeIndex, dummy.matrix);
+      } else if (v.type === 'sedan') {
+        dummy.position.set(px, 0.24, pz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        sedanBodyRef.current?.setMatrixAt(v.typeIndex, dummy.matrix);
+
+        dummy.position.set(px, 0.42, pz);
+        dummy.updateMatrix();
+        sedanCabinRef.current?.setMatrixAt(v.typeIndex, dummy.matrix);
+      } else if (v.type === 'hatchback') {
+        dummy.position.set(px, 0.23, pz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        hatchBodyRef.current?.setMatrixAt(v.typeIndex, dummy.matrix);
+
+        dummy.position.set(px, 0.4, pz);
+        dummy.updateMatrix();
+        hatchCabinRef.current?.setMatrixAt(v.typeIndex, dummy.matrix);
+      } else {
+        dummy.position.set(px, 0.42, pz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        busBodyRef.current?.setMatrixAt(v.typeIndex, dummy.matrix);
+
+        dummy.position.set(px, 0.7, pz);
+        dummy.updateMatrix();
+        busRoofRef.current?.setMatrixAt(v.typeIndex, dummy.matrix);
+      }
+
+      // Wheels (3 wheels for auto, 4 wheels for cars & buses)
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      const wScale =
+        v.type === 'bus'
+          ? 1.24
+          : v.type === 'auto'
+          ? 0.85
+          : v.type === 'hatchback'
+          ? 0.92
+          : 0.98;
+      const wy = 0.06 + 0.09 * wScale;
+      const wheelOffsets: [number, number][] =
+        v.type === 'auto'
+          ? [
+              [0, 0.24],
+              [-0.19, -0.2],
+              [0.19, -0.2],
+            ]
+          : v.type === 'bus'
+          ? [
+              [-0.28, 0.48],
+              [0.28, 0.48],
+              [-0.28, -0.48],
+              [0.28, -0.48],
+            ]
+          : v.type === 'hatchback'
+          ? [
+              [-0.21, 0.23],
+              [0.21, 0.23],
+              [-0.21, -0.23],
+              [0.21, -0.23],
+            ]
+          : [
+              [-0.23, 0.28],
+              [0.23, 0.28],
+              [-0.23, -0.28],
+              [0.23, -0.28],
+            ];
+
+      for (const [lxLocal, lzLocal] of wheelOffsets) {
+        const wx = px + lxLocal * cosY + lzLocal * sinY;
+        const wz = pz - lxLocal * sinY + lzLocal * cosY;
+        wheelDummy.position.set(wx, wy, wz);
+        wheelDummy.rotation.set(0, yaw, Math.PI / 2);
+        wheelDummy.scale.set(wScale, wScale, wScale);
+        wheelDummy.updateMatrix();
+        wheelTireRef.current?.setMatrixAt(totalWheelIdx, wheelDummy.matrix);
+        wheelHubRef.current?.setMatrixAt(totalWheelIdx, wheelDummy.matrix);
+        totalWheelIdx++;
+      }
+
+      // Headlight & taillight strips
+      const halfLen = v.type === 'bus' ? 0.72 : v.type === 'auto' ? 0.32 : 0.44;
+      const fx = sinY;
+      const fz = cosY;
+
+      lightDummy.position.set(px + fx * halfLen, 0.26, pz + fz * halfLen);
+      lightDummy.rotation.set(0, yaw, 0);
+      lightDummy.scale.set(v.type === 'bus' ? 1.2 : 0.8, 1, 1);
+      lightDummy.updateMatrix();
+      headlightRef.current?.setMatrixAt(totalLightIdx, lightDummy.matrix);
+
+      lightDummy.position.set(px - fx * halfLen, 0.26, pz - fz * halfLen);
+      lightDummy.updateMatrix();
+      taillightRef.current?.setMatrixAt(totalLightIdx, lightDummy.matrix);
+
+      totalLightIdx++;
+    }
+
+    const markDirty = (m: THREE.InstancedMesh | null) => {
+      if (m) m.instanceMatrix.needsUpdate = true;
+    };
+    markDirty(autoBodyRef.current);
+    markDirty(autoRoofRef.current);
+    markDirty(sedanBodyRef.current);
+    markDirty(sedanCabinRef.current);
+    markDirty(hatchBodyRef.current);
+    markDirty(hatchCabinRef.current);
+    markDirty(busBodyRef.current);
+    markDirty(busRoofRef.current);
+    markDirty(wheelTireRef.current);
+    markDirty(wheelHubRef.current);
+    markDirty(headlightRef.current);
+    markDirty(taillightRef.current);
+
+    // Update Chennai Central Express Train (East-West across Park Town)
+    const tr = trainStateRef.current;
+    const stationX = -8.0;
+
+    if (tr.dwellTimer > 0) {
+      tr.dwellTimer -= dt;
+      tr.speed = 0;
+      tr.statusText = 'Boarding at Chennai Central';
+      if (tr.dwellTimer <= 0) {
+        tr.stoppedAtStation = true;
+      }
+    } else {
+      const distToStation = (stationX - tr.x) * tr.dir;
+      let desiredSpeed = 7.4;
+      if (!tr.stoppedAtStation && distToStation > 0 && distToStation < 9) {
+        desiredSpeed = Math.max(0.8, (distToStation / 9) * 7.4);
+        tr.statusText = 'Arriving at Chennai Central';
+        if (distToStation < 0.25) {
+          tr.x = stationX;
+          tr.dwellTimer = 3.2;
+          desiredSpeed = 0;
+        }
+      } else {
+        tr.statusText =
+          tr.dir === 1
+            ? 'Eastbound Express · Park Town'
+            : 'Westbound Express · Park Town';
+      }
+
+      tr.speed += (desiredSpeed - tr.speed) * Math.min(1, dt * 4);
+      tr.x += tr.dir * tr.speed * dt;
+
+      // Completely inside tunnel -> switch track & reverse
+      if (tr.dir === 1 && tr.x > 31.0) {
+        tr.dir = -1;
+        tr.x = 31.0;
+        tr.stoppedAtStation = false;
+      } else if (tr.dir === -1 && tr.x < -41.0) {
+        tr.dir = 1;
+        tr.x = -41.0;
+        tr.stoppedAtStation = false;
+      }
+    }
+
+    const trackZ = tr.dir === 1 ? -31.8 : -34.2;
+    tr.worldPos.set(tr.x, 0.65, trackZ);
+
+    const carSpacing = 2.45;
+    for (let c = 0; c < 4; c++) {
+      const car = trainCarRefs.current[c];
+      if (!car) continue;
+      const carX = tr.x - tr.dir * c * carSpacing;
+      car.position.set(carX, 0.56, trackZ);
+      car.rotation.y = tr.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+      car.visible = carX >= -37.2 && carX <= 27.2;
+    }
+
+    // Update 4 Articulated CMRL Metro Trains along curved Blue & Green splines
+    const metroPt = new THREE.Vector3();
+    const metroTan = new THREE.Vector3();
+
+    metroStatesRef.current.forEach((m, idx) => {
+      const isBlue = m.line === 'Blue Line';
+      const curve = isBlue ? metroCurves.blue : metroCurves.green;
+      const curveLen = isBlue ? metroCurves.blueLen : metroCurves.greenLen;
+
+      if (m.dwell > 0) {
+        m.dwell -= dt;
+        m.statusText = `Boarding · ${m.line}`;
+      } else {
+        m.u += (m.dir * m.speed * dt) / curveLen;
+        if (m.dir === 1 && m.u >= 0.91) {
+          m.u = 0.91;
+          m.dir = -1;
+          m.lastStation = -1;
+        } else if (m.dir === -1 && m.u <= 0.09) {
+          m.u = 0.09;
+          m.dir = 1;
+          m.lastStation = -1;
+        }
+
+        for (const st of m.stationsU) {
+          if (Math.abs(m.u - st) < 0.008 && m.lastStation !== st) {
+            m.u = st;
+            m.dwell = 1.6;
+            m.lastStation = st;
+            break;
+          }
+        }
+        m.statusText = isBlue
+          ? m.dir === 1
+            ? 'Northbound · Kathipara → Central'
+            : 'Southbound · Central → Kathipara'
+          : m.dir === 1
+          ? 'Eastbound · Koyambedu → Marina'
+          : 'Westbound · Marina → Koyambedu';
+      }
+
+      const carStep = 1.68 / curveLen;
+      for (let c = 0; c < 4; c++) {
+        const uCar = THREE.MathUtils.clamp(m.u - m.dir * c * carStep, 0.015, 0.985);
+        curve.getPointAt(uCar, metroPt);
+        curve.getTangentAt(uCar, metroTan);
+        metroTan.y = 0;
+        if (metroTan.lengthSq() > 0.0001) metroTan.normalize();
+
+        const rx = -metroTan.z;
+        const rz = metroTan.x;
+        const px = metroPt.x + rx * m.laneOffset;
+        const py = metroPt.y + METRO_SPLINES.blue.trainOffsetY;
+        const pz = metroPt.z + rz * m.laneOffset;
+
+        if (c === 0) {
+          m.worldPos.set(px, py, pz);
+        }
+
+        const carGrp = metroCarRefs.current[idx]?.[c];
+        if (carGrp) {
+          carGrp.position.set(px, py, pz);
+          carGrp.rotation.y = Math.atan2(metroTan.x * m.dir, metroTan.z * m.dir);
+        }
+      }
+    });
+
+    // Update Tambaram Airport Aeroplane along closed 3D flight spline
+    const ps = planeStateRef.current;
+    const cycleSeconds = 34;
+    ps.u = (ps.u + dt / cycleSeconds) % 1;
+    planeCurve.getPointAt(ps.u, planePoint);
+    planeCurve.getTangentAt(ps.u, planeTangent);
+
+    planePoint.y = Math.max(0.56, planePoint.y);
+    ps.worldPos.copy(planePoint);
+
+    const yaw = Math.atan2(planeTangent.x, planeTangent.z);
+    let dyaw = yaw - ps.prevYaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    ps.prevYaw = yaw;
+
+    const targetBank =
+      planePoint.y < 1.2
+        ? 0
+        : THREE.MathUtils.clamp(-dyaw / Math.max(0.001, dt) * 0.45, -0.45, 0.45);
+    ps.bank += (targetBank - ps.bank) * Math.min(1, dt * 4);
+    const pitch =
+      planePoint.y < 0.7
+        ? 0
+        : -Math.asin(THREE.MathUtils.clamp(planeTangent.y, -0.55, 0.55));
+
+    ps.altitudeM = Math.max(0, Math.round((planePoint.y - 0.58) * 35));
+    if (planePoint.y < 1.3 && planePoint.z > 22 && planePoint.z < 40) {
+      ps.phaseText =
+        planeTangent.y >= 0
+          ? 'Taking Off · Tambaram Runway'
+          : 'Touchdown · Tambaram Runway';
+    } else if (planeTangent.y > 0.08) {
+      ps.phaseText = 'Climbing over Guindy & City';
+    } else if (planeTangent.y < -0.06) {
+      ps.phaseText = 'Final Approach · Tambaram';
+    } else {
+      ps.phaseText = 'Cruising over Marina & Bay';
+    }
+
+    if (planeRef.current) {
+      planeRef.current.position.copy(planePoint);
+      planeRef.current.rotation.order = 'YXZ';
+      planeRef.current.rotation.set(pitch, yaw, ps.bank);
+    }
+
+    // Update 340 Pedestrians
+    for (let i = 0; i < pedestrians.length; i++) {
+      const p = pedestrians[i];
+      const path = PEDESTRIAN_PATHS[p.pathIdx];
+      const pts = path.points;
+      const a = pts[p.segIdx];
+      const b = pts[(p.segIdx + 1) % pts.length];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const segLen = Math.max(0.01, Math.hypot(dx, dz));
+
+      p.t += (p.speed * dt) / segLen;
+      if (p.t >= 1) {
+        p.t -= 1;
+        p.segIdx = (p.segIdx + 1) % pts.length;
+      }
+
+      const nx = -dz / segLen;
+      const nz = dx / segLen;
+      const px = a[0] + dx * p.t + nx * p.lateralOffset;
+      const pz = a[1] + dz * p.t + nz * p.lateralOffset;
+      const bob = Math.abs(Math.sin(elapsed * 8 + p.phase)) * 0.04;
+
+      dummy.position.set(px, 0.2 + bob, pz);
+      dummy.rotation.set(0, Math.atan2(dx, dz), 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      pedBodyRef.current?.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(px, 0.4 + bob, pz);
+      dummy.updateMatrix();
+      pedHeadRef.current?.setMatrixAt(i, dummy.matrix);
+    }
+
+    markDirty(pedBodyRef.current);
+    markDirty(pedHeadRef.current);
+
+    simRegistryRef.current.stats.trainStatus = tr.statusText;
+    simRegistryRef.current.stats.planePhase = ps.phaseText;
+  });
+
+  const handleVehicleClick = (type: VehicleType, labelPrefix: string) => {
+    return (e: ThreeEvent<MouseEvent>) => {
+      e.stopPropagation();
+      if (dragStateRef.current.moved || e.instanceId === undefined) return;
+      const agent = byType[type][e.instanceId];
+      if (!agent) return;
+      onSelectEntity({
+        kind: 'vehicle',
+        entityId: agent.id,
+        label: `${labelPrefix} #${String(agent.typeIndex + 1).padStart(2, '0')}`,
+        vehicleType: type,
+        neighborhood: getNeighborhoodAt(agent.worldPos.x, agent.worldPos.z),
+        speedKmh: Math.round(agent.currentSpeed * 7.5),
+      });
+    };
+  };
+
+  const handleTrainClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (dragStateRef.current.moved) return;
+    onSelectEntity({
+      kind: 'train',
+      entityId: 'train-express',
+      label: 'Chennai Central Express',
+      statusText: trainStateRef.current.statusText,
+    });
+  };
+
+  const handleMetroClick = (idx: number) => (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (dragStateRef.current.moved) return;
+    const m = metroStatesRef.current[idx];
+    if (!m) return;
+    onSelectEntity({
+      kind: 'metro',
+      entityId: m.id,
+      label: m.label,
+      line: m.line,
+      statusText: m.statusText,
+    });
+  };
+
+  const handlePlaneClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (dragStateRef.current.moved) return;
+    onSelectEntity({
+      kind: 'plane',
+      entityId: 'plane-tambaram',
+      label: 'Tambaram Airliner VT-MAA',
+      phaseText: planeStateRef.current.phaseText,
+      altitudeM: planeStateRef.current.altitudeM,
+    });
+  };
+
+  const pointerCursor = {
+    onPointerOver: (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation();
+      document.body.style.cursor = 'pointer';
+    },
+    onPointerOut: () => {
+      document.body.style.cursor = 'auto';
+    },
+  };
+
+  return (
+    <group>
+      {/* AUTO-RICKSHAWS (Yellow-and-black Chennai autos) */}
+      <instancedMesh
+        ref={autoBodyRef}
+        args={[undefined, undefined, VEHICLE_COUNTS.auto]}
+        castShadow
+        onClick={handleVehicleClick('auto', 'Chennai Auto-Rickshaw')}
+        {...pointerCursor}
+      >
+        <boxGeometry args={[0.38, 0.24, 0.62]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.75} />
+      </instancedMesh>
+      <instancedMesh
+        ref={autoRoofRef}
+        args={[undefined, undefined, VEHICLE_COUNTS.auto]}
+        castShadow
+      >
+        <boxGeometry args={[0.36, 0.18, 0.44]} />
+        <meshStandardMaterial color={0x282b30} roughness={0.85} />
+      </instancedMesh>
+
+      {/* SEDANS */}
+      <instancedMesh
+        ref={sedanBodyRef}
+        args={[undefined, undefined, VEHICLE_COUNTS.sedan]}
+        castShadow
+        onClick={handleVehicleClick('sedan', 'City Sedan')}
+        {...pointerCursor}
+      >
+        <boxGeometry args={[0.46, 0.2, 0.88]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.65} />
+      </instancedMesh>
+      <instancedMesh
+        ref={sedanCabinRef}
+        args={[undefined, undefined, VEHICLE_COUNTS.sedan]}
+        castShadow
+      >
+        <boxGeometry args={[0.4, 0.16, 0.48]} />
+        <meshStandardMaterial color={0x3a424d} roughness={0.5} />
+      </instancedMesh>
+
+      {/* HATCHBACKS */}
+      <instancedMesh
+        ref={hatchBodyRef}
+        args={[undefined, undefined, VEHICLE_COUNTS.hatchback]}
+        castShadow
+        onClick={handleVehicleClick('hatchback', 'Compact Hatchback')}
+        {...pointerCursor}
+      >
+        <boxGeometry args={[0.42, 0.2, 0.72]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.7} />
+      </instancedMesh>
+      <instancedMesh
+        ref={hatchCabinRef}
+        args={[undefined, undefined, VEHICLE_COUNTS.hatchback]}
+        castShadow
+      >
+        <boxGeometry args={[0.36, 0.16, 0.44]} />
+        <meshStandardMaterial color={0x46515c} roughness={0.55} />
+      </instancedMesh>
+
+      {/* MTC CITY BUSES */}
+      <instancedMesh
+        ref={busBodyRef}
+        args={[undefined, undefined, VEHICLE_COUNTS.bus]}
+        castShadow
+        onClick={handleVehicleClick('bus', 'MTC City Bus')}
+        {...pointerCursor}
+      >
+        <boxGeometry args={[0.56, 0.46, 1.44]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.7} />
+      </instancedMesh>
+      <instancedMesh
+        ref={busRoofRef}
+        args={[undefined, undefined, VEHICLE_COUNTS.bus]}
+        castShadow
+      >
+        <boxGeometry args={[0.52, 0.1, 1.38]} />
+        <meshStandardMaterial color={0xf2ece0} roughness={0.85} />
+      </instancedMesh>
+
+      {/* VEHICLE WHEELS (Dark Rubber Tires + Alloy Silver Hubcaps) */}
+      <instancedMesh
+        ref={wheelTireRef}
+        args={[undefined, undefined, TOTAL_WHEELS]}
+        castShadow
+      >
+        <cylinderGeometry args={[0.09, 0.09, 0.065, 14]} />
+        <meshStandardMaterial color={0x1e2128} roughness={0.88} />
+      </instancedMesh>
+      <instancedMesh
+        ref={wheelHubRef}
+        args={[undefined, undefined, TOTAL_WHEELS]}
+      >
+        <cylinderGeometry args={[0.048, 0.048, 0.072, 12]} />
+        <meshStandardMaterial color={0xdce3ec} roughness={0.35} metalness={0.55} />
+      </instancedMesh>
+
+      {/* VEHICLE HEADLIGHTS & TAILLIGHTS */}
+      <instancedMesh
+        ref={headlightRef}
+        args={[undefined, HEADLIGHT_MAT, TOTAL_VEHICLES]}
+      >
+        <boxGeometry args={[0.28, 0.07, 0.05]} />
+      </instancedMesh>
+      <instancedMesh
+        ref={taillightRef}
+        args={[undefined, TAILLIGHT_MAT, TOTAL_VEHICLES]}
+      >
+        <boxGeometry args={[0.28, 0.07, 0.05]} />
+      </instancedMesh>
+
+      {/* CHENNAI CENTRAL EXPRESS TRAIN (Locomotive + 3 Coaches) */}
+      {[0, 1, 2, 3].map((carIdx) => (
+        <group
+          key={carIdx}
+          ref={(el) => {
+            trainCarRefs.current[carIdx] = el;
+          }}
+          onClick={handleTrainClick}
+          {...pointerCursor}
+        >
+          {carIdx === 0 ? (
+            <>
+              <InkBox args={[0.92, 0.72, 2.15]} position={[0, 0, 0]} color={0xd45b43} />
+              <InkBox args={[0.88, 0.14, 1.8]} position={[0, 0.43, -0.05]} color={0xf5cc60} />
+              {/* Front Headlamp */}
+              <mesh position={[0, 0.05, 1.09]} material={HEADLIGHT_MAT}>
+                <boxGeometry args={[0.45, 0.14, 0.05]} />
+              </mesh>
+            </>
+          ) : (
+            <>
+              <InkBox
+                args={[0.88, 0.68, 2.15]}
+                position={[0, 0, 0]}
+                material={BUILDING_MATERIALS.trainCoachWin}
+              />
+              <InkBox args={[0.86, 0.1, 2.05]} position={[0, 0.39, 0]} color={0xeae3d3} />
+            </>
+          )}
+        </group>
+      ))}
+
+      {/* 4 ARTICULATED CURVED CMRL METRO TRAINS (4 sleek coaches per train) */}
+      {metroStatesRef.current.map((m, idx) => {
+        const accentHex = m.line === 'Blue Line' ? 0x1e5fa8 : 0x2c8a5b;
+        return (
+          <group key={m.id}>
+            {[0, 1, 2, 3].map((cIdx) => (
+              <group
+                key={cIdx}
+                ref={(el) => {
+                  if (metroCarRefs.current[idx]) {
+                    metroCarRefs.current[idx][cIdx] = el;
+                  }
+                }}
+                onClick={handleMetroClick(idx)}
+                {...pointerCursor}
+              >
+                {/* Crisp white upper coach body */}
+                <InkBox args={[0.66, 0.3, 1.48]} position={[0, 0.14, 0]} color={0xf7f5ef} />
+                {/* Dark continuous window band */}
+                <InkBox
+                  args={[0.68, 0.16, 1.38]}
+                  position={[0, 0.06, 0]}
+                  material={BUILDING_MATERIALS.trainCoachWin}
+                />
+                {/* Blue / Green Line lower skirt stripe */}
+                <InkBox args={[0.66, 0.14, 1.48]} position={[0, -0.09, 0]} color={accentHex} />
+                {cIdx === 0 && (
+                  <mesh position={[0, -0.05, 0.76]} material={HEADLIGHT_MAT}>
+                    <boxGeometry args={[0.42, 0.1, 0.04]} />
+                  </mesh>
+                )}
+              </group>
+            ))}
+          </group>
+        );
+      })}
+
+      {/* TAMBARAM AIRPORT AEROPLANE */}
+      <group ref={planeRef} onClick={handlePlaneClick} {...pointerCursor}>
+        {/* Fuselage + Nose */}
+        <InkCylinder
+          args={[0.24, 0.24, 2.2, 20]}
+          position={[0, 0, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          color={0xf7f5ef}
+        />
+        <InkCone
+          args={[0.24, 0.65, 20]}
+          position={[0, 0, 1.42]}
+          rotation={[Math.PI / 2, 0, 0]}
+          color={0xf7f5ef}
+        />
+        {/* Swept Main Wings */}
+        <InkBox args={[3.1, 0.07, 0.62]} position={[0, -0.04, 0.1]} color={0xeae6dc} />
+        {/* Underwing Twin Jet Engines */}
+        {[-0.75, 0.75].map((ex) => (
+          <InkCylinder
+            key={ex}
+            args={[0.1, 0.1, 0.45, 16]}
+            position={[ex, -0.15, 0.22]}
+            rotation={[Math.PI / 2, 0, 0]}
+            color={0x4a5568}
+          />
+        ))}
+        {/* Tailplane + Vertical Stabilizer */}
+        <InkBox args={[1.15, 0.06, 0.34]} position={[0, 0.06, -0.95]} color={0xeae6dc} />
+        <InkBox args={[0.08, 0.62, 0.48]} position={[0, 0.36, -0.92]} color={0xd45b43} />
+        {/* Landing Light & Wingtip Navigation Beacons */}
+        <mesh position={[0, -0.12, 1.35]} material={HEADLIGHT_MAT}>
+          <sphereGeometry args={[0.06, 6, 6]} />
+        </mesh>
+        <mesh position={[-1.56, -0.02, 0.0]} material={TAILLIGHT_MAT}>
+          <sphereGeometry args={[0.055, 6, 6]} />
+        </mesh>
+        <mesh position={[1.56, -0.02, 0.0]}>
+          <meshStandardMaterial
+            color={0x48bb78}
+            emissive={0x48bb78}
+            emissiveIntensity={1.6}
+          />
+          <sphereGeometry args={[0.055, 6, 6]} />
+        </mesh>
+      </group>
+
+      {/* INSTANCED PEDESTRIANS */}
+      <instancedMesh
+        ref={pedBodyRef}
+        args={[undefined, undefined, PEDESTRIAN_COUNT]}
+        castShadow
+      >
+        <cylinderGeometry args={[0.07, 0.09, 0.24, 6]} />
+        <meshStandardMaterial color={0xffffff} roughness={0.9} />
+      </instancedMesh>
+      <instancedMesh
+        ref={pedHeadRef}
+        args={[undefined, undefined, PEDESTRIAN_COUNT]}
+        castShadow
+      >
+        <sphereGeometry args={[0.065, 6, 6]} />
+        <meshStandardMaterial color={0xf0c9a8} roughness={0.85} />
+      </instancedMesh>
+    </group>
+  );
+}

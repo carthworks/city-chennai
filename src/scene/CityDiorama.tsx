@@ -1,0 +1,630 @@
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import {
+  METRO_SPLINES,
+  RIVER_BRIDGES,
+  ROAD_EDGES,
+  ROAD_NODES,
+  ROUNDABOUT_CENTER,
+} from '../data/chennaiLayout';
+import { CLOUD_MAT, PALETTE, ROAD_MAT, sharedInkLineMat } from './materials';
+import { InkBox, InkCone, InkCylinder } from './InkPrimitives';
+
+interface CloudSpec {
+  id: number;
+  baseX: number;
+  y: number;
+  z: number;
+  scale: number;
+  speed: number;
+  monsoonOnly?: boolean;
+}
+
+const CLOUDS: CloudSpec[] = [
+  { id: 0, baseX: -26, y: 20, z: -30, scale: 1.35, speed: 0.55 },
+  { id: 1, baseX: -4, y: 24, z: -34, scale: 1.55, speed: 0.42 },
+  { id: 2, baseX: 22, y: 21, z: -28, scale: 1.25, speed: 0.5 },
+  { id: 3, baseX: 30, y: 17, z: 10, scale: 1.15, speed: 0.62 },
+  { id: 4, baseX: -28, y: 19, z: 6, scale: 1.05, speed: 0.48 },
+  { id: 5, baseX: -16, y: 27, z: -20, scale: 1.2, speed: 0.38 },
+  { id: 6, baseX: 14, y: 26, z: -18, scale: 1.15, speed: 0.44 },
+  { id: 7, baseX: 20, y: 18, z: 26, scale: 1.1, speed: 0.58 },
+  { id: 8, baseX: -20, y: 18, z: 24, scale: 1.0, speed: 0.52 },
+  { id: 9, baseX: -10, y: 21, z: -14, scale: 1.4, speed: 0.68, monsoonOnly: true },
+  { id: 10, baseX: 16, y: 22, z: -6, scale: 1.35, speed: 0.6, monsoonOnly: true },
+];
+
+const SAND_SEGMENTS = [
+  { key: 'north', cz: -30.9, len: 21.4 },
+  { key: 'marina', cz: -0.1, len: 33.4 },
+  { key: 'elliots', cz: 31.3, len: 20.6 },
+];
+
+function buildSweptRibbonGeometry(
+  curve: THREE.CatmullRomCurve3,
+  width: number,
+  height: number,
+  lateralOffset = 0,
+  verticalOffset = 0,
+  segments = 76
+): THREE.BufferGeometry {
+  const hw = width * 0.5;
+  const hh = height * 0.5;
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  // Cross section 4 corners per ring (TL, TR, BR, BL)
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments;
+    const pt = curve.getPointAt(u);
+    const tan = curve.getTangentAt(u).setY(0).normalize();
+    const rx = -tan.z;
+    const rz = tan.x;
+    const cx = pt.x + rx * lateralOffset;
+    const cy = pt.y + verticalOffset;
+    const cz = pt.z + rz * lateralOffset;
+
+    // 0: TL, 1: TR, 2: BR, 3: BL
+    positions.push(
+      cx - rx * hw, cy + hh, cz - rz * hw,
+      cx + rx * hw, cy + hh, cz + rz * hw,
+      cx + rx * hw, cy - hh, cz + rz * hw,
+      cx - rx * hw, cy - hh, cz - rz * hw
+    );
+  }
+
+  for (let i = 0; i < segments; i++) {
+    const a = i * 4;
+    const b = (i + 1) * 4;
+    // Top face (0, 1)
+    indices.push(a + 0, a + 1, b + 1, a + 0, b + 1, b + 0);
+    // Right face (1, 2)
+    indices.push(a + 1, a + 2, b + 2, a + 1, b + 2, b + 1);
+    // Bottom face (2, 3)
+    indices.push(a + 2, a + 3, b + 3, a + 2, b + 3, b + 2);
+    // Left face (3, 0)
+    indices.push(a + 3, a + 0, b + 0, a + 3, b + 0, b + 3);
+  }
+
+  // Start & end caps
+  indices.push(0, 3, 2, 0, 2, 1);
+  const last = segments * 4;
+  indices.push(last + 0, last + 1, last + 2, last + 0, last + 2, last + 3);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildViaductPiers(curve: THREE.CatmullRomCurve3, count = 11) {
+  const piers: { x: number; y: number; z: number; yaw: number }[] = [];
+  for (let i = 0; i <= count; i++) {
+    const u = 0.04 + (i / count) * 0.92;
+    const pt = curve.getPointAt(u);
+    // Skip piers sitting directly inside Cooum, Adyar water, or Kathipara center
+    if (Math.abs(pt.z - -18.5) < 2.2) continue;
+    if (Math.abs(pt.z - 18.8) < 2.6) continue;
+    if (Math.hypot(pt.x - ROUNDABOUT_CENTER.x, pt.z - ROUNDABOUT_CENTER.z) < 4.8) continue;
+    const tan = curve.getTangentAt(u).setY(0).normalize();
+    piers.push({ x: pt.x, y: pt.y, z: pt.z, yaw: Math.atan2(tan.x, tan.z) });
+  }
+  return piers;
+}
+
+const RIVER_DAY_COLOR = new THREE.Color(0x4fc0cf);
+const RIVER_NIGHT_COLOR = new THREE.Color(0x254457);
+const RIVER_MONSOON_COLOR = new THREE.Color(0x486975);
+const CLOUD_NIGHT_EMISSIVE = new THREE.Color('#21304d');
+
+interface CityDioramaProps {
+  nightFactorRef: React.MutableRefObject<number>;
+  monsoonFactorRef: React.MutableRefObject<number>;
+}
+
+export function CityDiorama({
+  nightFactorRef,
+  monsoonFactorRef,
+}: CityDioramaProps) {
+  const cooumRef = useRef<THREE.Mesh>(null);
+  const adyarRef = useRef<THREE.Mesh>(null);
+  const adyarMouthRef = useRef<THREE.Mesh>(null);
+  const floaterRef = useRef<THREE.Group>(null);
+  const cloudRefs = useRef<(THREE.Group | null)[]>([]);
+  const sleeperInstRef = useRef<THREE.InstancedMesh>(null);
+  const roadDashInstRef = useRef<THREE.InstancedMesh>(null);
+  const cloudTravelRef = useRef(0);
+  const waterColorTmp = useMemo(() => new THREE.Color(), []);
+
+  // Curved Metro Viaduct Geometries (Blue & Green CMRL Lines)
+  const metroAssets = useMemo(() => {
+    const blueCurve = new THREE.CatmullRomCurve3(
+      METRO_SPLINES.blue.points.map((p) => new THREE.Vector3(...p)),
+      false,
+      'catmullrom',
+      0.5
+    );
+    const greenCurve = new THREE.CatmullRomCurve3(
+      METRO_SPLINES.green.points.map((p) => new THREE.Vector3(...p)),
+      false,
+      'catmullrom',
+      0.5
+    );
+
+    const makeLine = (curve: THREE.CatmullRomCurve3) => ({
+      curve,
+      deck: buildSweptRibbonGeometry(curve, 2.25, 0.32, 0, 0, 84),
+      parapetL: buildSweptRibbonGeometry(curve, 0.16, 0.24, -1.04, 0.24, 84),
+      parapetR: buildSweptRibbonGeometry(curve, 0.16, 0.24, 1.04, 0.24, 84),
+      railL: buildSweptRibbonGeometry(curve, 0.14, 0.06, -0.5, 0.17, 84),
+      railR: buildSweptRibbonGeometry(curve, 0.14, 0.06, 0.5, 0.17, 84),
+      piers: buildViaductPiers(curve, 11),
+    });
+
+    return {
+      blue: makeLine(blueCurve),
+      green: makeLine(greenCurve),
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const line of [metroAssets.blue, metroAssets.green]) {
+        line.deck.dispose();
+        line.parapetL.dispose();
+        line.parapetR.dispose();
+        line.railL.dispose();
+        line.railR.dispose();
+      }
+    };
+  }, [metroAssets]);
+
+  // Deduplicated straight road segments from graph
+  const roadSegments = useMemo(() => {
+    const nodeMap = new Map(ROAD_NODES.map((n) => [n.id, n]));
+    const seen = new Set<string>();
+    const segs: {
+      key: string;
+      cx: number;
+      cz: number;
+      len: number;
+      angle: number;
+    }[] = [];
+
+    for (const edge of ROAD_EDGES) {
+      if (edge.isRoundabout) continue;
+      const pairKey = [edge.from, edge.to].sort().join('::');
+      if (seen.has(pairKey)) continue;
+      seen.add(pairKey);
+
+      const a = nodeMap.get(edge.from);
+      const b = nodeMap.get(edge.to);
+      if (!a || !b) continue;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = Math.hypot(dx, dz);
+      const angle = Math.atan2(dx, dz);
+      segs.push({
+        key: pairKey,
+        cx: (a.x + b.x) * 0.5,
+        cz: (a.z + b.z) * 0.5,
+        len,
+        angle,
+      });
+    }
+    return segs;
+  }, []);
+
+  // Uniform dashed white centerline markings across all straight roads
+  const roadDashes = useMemo(() => {
+    const dashes: { x: number; z: number; angle: number }[] = [];
+    for (const seg of roadSegments) {
+      const usableLen = Math.max(0, seg.len - 2.2);
+      const step = 1.65;
+      const count = Math.floor(usableLen / step);
+      const sin = Math.sin(seg.angle);
+      const cos = Math.cos(seg.angle);
+      const start = -((count - 1) * step) * 0.5;
+      for (let i = 0; i < count; i++) {
+        const offset = start + i * step;
+        dashes.push({
+          x: seg.cx + sin * offset,
+          z: seg.cz + cos * offset,
+          angle: seg.angle,
+        });
+      }
+    }
+    return dashes;
+  }, [roadSegments]);
+
+  useEffect(() => {
+    const mesh = roadDashInstRef.current;
+    if (!mesh) return;
+    const dummy = new THREE.Object3D();
+    roadDashes.forEach((d, idx) => {
+      dummy.position.set(d.x, 0.068, d.z);
+      dummy.rotation.set(0, d.angle, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(idx, dummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [roadDashes]);
+
+  // Wooden railway sleepers along East-West corridor (x = -36..26, z = -34.2 & -31.8)
+  const sleeperCount = 136;
+  useEffect(() => {
+    const mesh = sleeperInstRef.current;
+    if (!mesh) return;
+    const dummy = new THREE.Object3D();
+    let idx = 0;
+    for (let i = 0; i < 68; i++) {
+      const x = -35.6 + i * 0.92;
+      for (const tz of [-34.2, -31.8]) {
+        dummy.position.set(x, 0.08, tz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(idx++, dummy.matrix);
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }, []);
+
+  // Tapered earth frustum edges for diorama underside
+  const earthGeo = useMemo(
+    () => new THREE.CylinderGeometry(59.35, 51.8, 3.8, 4),
+    []
+  );
+  const earthEdges = useMemo(
+    () => new THREE.EdgesGeometry(earthGeo, 20),
+    [earthGeo]
+  );
+  useEffect(() => {
+    return () => {
+      earthGeo.dispose();
+      earthEdges.dispose();
+    };
+  }, [earthGeo, earthEdges]);
+
+  useFrame(({ clock }, rawDelta) => {
+    const t = clock.getElapsedTime();
+    const dt = Math.min(rawDelta, 0.05);
+    const nf = nightFactorRef.current;
+    const mf = monsoonFactorRef.current;
+
+    cloudTravelRef.current += dt * (1 + mf * 0.9);
+
+    waterColorTmp.copy(RIVER_DAY_COLOR).lerp(RIVER_NIGHT_COLOR, nf * 0.78);
+    waterColorTmp.lerp(RIVER_MONSOON_COLOR, mf * 0.58);
+
+    if (cooumRef.current) {
+      const mat = cooumRef.current.material as THREE.MeshStandardMaterial;
+      mat.opacity = 0.84 + Math.cos(t * 1.6) * 0.04;
+      mat.color.copy(waterColorTmp);
+    }
+    if (adyarRef.current) {
+      const mat = adyarRef.current.material as THREE.MeshStandardMaterial;
+      mat.opacity = 0.85 + Math.sin(t * 1.5 + 1) * 0.04;
+      mat.color.copy(waterColorTmp);
+    }
+    if (adyarMouthRef.current) {
+      const mat = adyarMouthRef.current.material as THREE.MeshStandardMaterial;
+      mat.color.copy(waterColorTmp);
+    }
+
+    if (floaterRef.current) {
+      floaterRef.current.position.y = 4.2 + Math.sin(t * 1.4) * 0.45;
+      floaterRef.current.rotation.y = t * 0.35;
+    }
+
+    CLOUDS.forEach((c, idx) => {
+      const g = cloudRefs.current[idx];
+      if (!g) return;
+      const span = 72;
+      const offset = ((c.baseX + 36 + cloudTravelRef.current * c.speed) % span) - 36;
+      g.position.x = offset;
+      g.position.y = c.y + Math.sin(t * 0.8 + idx) * 0.25;
+      if (c.monsoonOnly) {
+        g.visible = mf > 0.02;
+        g.scale.setScalar(Math.max(0.001, c.scale * mf));
+      } else {
+        g.scale.setScalar(c.scale * (1 + mf * 0.16));
+      }
+    });
+
+    CLOUD_MAT.emissive.copy(CLOUD_NIGHT_EMISSIVE);
+    CLOUD_MAT.emissiveIntensity = nf * 0.28 * (1 - mf * 0.7);
+  });
+
+  return (
+    <group>
+      {/* Floating Diorama Slab Top (trimmed at East shoreline x = 34.6 for wavy open Bay of Bengal) */}
+      <InkBox
+        args={[76.6, 0.5, 84]}
+        position={[-3.7, -0.25, 0]}
+        color={PALETTE.slabTop}
+        castShadow={false}
+        receiveShadow
+      />
+
+      {/* Tapered Earth Underside */}
+      <group
+        position={[-3.7, -2.4, 0]}
+        rotation={[0, Math.PI / 4, 0]}
+        scale={[76.6 / 84, 1, 1]}
+      >
+        <mesh geometry={earthGeo} receiveShadow>
+          <meshStandardMaterial
+            color={PALETTE.slabEarth}
+            roughness={0.95}
+            metalness={0.02}
+          />
+        </mesh>
+        <lineSegments geometry={earthEdges} material={sharedInkLineMat} />
+      </group>
+
+      {/* Marina & Elliot's Beach Golden Sand Segments (interrupted by Cooum & Adyar mouths) */}
+      {SAND_SEGMENTS.map((seg) => (
+        <group key={seg.key}>
+          <mesh position={[30.7, 0.02, seg.cz]} receiveShadow>
+            <boxGeometry args={[8.4, 0.04, seg.len]} />
+            <meshStandardMaterial color={PALETTE.sand} roughness={0.95} />
+          </mesh>
+          <mesh position={[34.6, 0.025, seg.cz]} receiveShadow>
+            <boxGeometry args={[1.0, 0.045, seg.len]} />
+            <meshStandardMaterial color={PALETTE.sandWet} roughness={0.82} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Cooum River (North-Central, West -> East into Bay of Bengal at z = -18.5) */}
+      <mesh position={[-3.3, 0.018, -18.5]} receiveShadow>
+        <boxGeometry args={[76.6, 0.036, 4.1]} />
+        <meshStandardMaterial color={0xb7c29f} roughness={0.95} />
+      </mesh>
+      <mesh ref={cooumRef} position={[-3.3, 0.03, -18.5]} receiveShadow>
+        <boxGeometry args={[76.6, 0.04, 3.2]} />
+        <meshStandardMaterial
+          color={0x6aaec0}
+          roughness={0.3}
+          metalness={0.1}
+          transparent
+          opacity={0.86}
+        />
+      </mesh>
+
+      {/* Adyar River (South, West -> East into Bay of Bengal at z = +18.8) */}
+      <mesh position={[-3.3, 0.018, 18.8]} receiveShadow>
+        <boxGeometry args={[76.6, 0.036, 5.1]} />
+        <meshStandardMaterial color={0xb7c29f} roughness={0.95} />
+      </mesh>
+      <mesh ref={adyarRef} position={[-3.3, 0.03, 18.8]} receiveShadow>
+        <boxGeometry args={[76.6, 0.04, 4.1]} />
+        <meshStandardMaterial
+          color={0x65aab9}
+          roughness={0.28}
+          metalness={0.1}
+          transparent
+          opacity={0.88}
+        />
+      </mesh>
+      {/* Adyar Estuary Mouth Flare */}
+      <mesh ref={adyarMouthRef} position={[32.2, 0.03, 18.8]} receiveShadow>
+        <boxGeometry args={[5.8, 0.04, 5.4]} />
+        <meshStandardMaterial
+          color={0x6aaec0}
+          roughness={0.28}
+          transparent
+          opacity={0.88}
+        />
+      </mesh>
+
+      {/* Paved Roads */}
+      {roadSegments.map((seg) => (
+        <group
+          key={seg.key}
+          position={[seg.cx, 0.045, seg.cz]}
+          rotation={[0, seg.angle, 0]}
+        >
+          <mesh receiveShadow material={ROAD_MAT}>
+            <boxGeometry args={[2.6, 0.03, seg.len + 2.4]} />
+          </mesh>
+        </group>
+      ))}
+      {/* Crisp Uniform Dashed Road Markings */}
+      <instancedMesh
+        ref={roadDashInstRef}
+        args={[undefined, undefined, roadDashes.length]}
+      >
+        <boxGeometry args={[0.11, 0.012, 0.82]} />
+        <meshStandardMaterial color={PALETTE.roadLine} roughness={0.85} />
+      </instancedMesh>
+
+      {/* Raised Road Bridges over Cooum & Adyar Rivers (Napier Bridge rendered separately as Landmark #12) */}
+      {RIVER_BRIDGES.filter((br) => br.id !== 'cooum_marina').map((br) => (
+        <group key={br.id} position={[br.x, 0.12, br.z]}>
+          <InkBox args={[3.2, 0.14, br.length]} position={[0, 0, 0]} color={0xd9d1c0} />
+          <mesh position={[0, 0.08, 0]} receiveShadow material={ROAD_MAT}>
+            <boxGeometry args={[2.6, 0.02, br.length]} />
+          </mesh>
+          <InkBox args={[0.18, 0.26, br.length]} position={[-1.48, 0.16, 0]} color={0xf2ece0} />
+          <InkBox args={[0.18, 0.26, br.length]} position={[1.48, 0.16, 0]} color={0xf2ece0} />
+        </group>
+      ))}
+
+      {/* Kathipara Roundabout Asphalt Ring (South-West) */}
+      <mesh
+        position={[ROUNDABOUT_CENTER.x, 0.048, ROUNDABOUT_CENTER.z]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        receiveShadow
+        material={ROAD_MAT}
+      >
+        <ringGeometry args={[2.8, 5.2, 40]} />
+      </mesh>
+      <mesh
+        position={[ROUNDABOUT_CENTER.x, 0.055, ROUNDABOUT_CENTER.z]}
+        rotation={[-Math.PI / 2, 0, 0]}
+      >
+        <ringGeometry args={[3.95, 4.04, 40]} />
+        <meshStandardMaterial color={PALETTE.roadLine} roughness={0.9} />
+      </mesh>
+
+      {/* North Chennai East-West Railway Corridor (z = -34.2 & -31.8) */}
+      <mesh position={[-5.0, 0.035, -33.0]} receiveShadow>
+        <boxGeometry args={[68, 0.04, 5.2]} />
+        <meshStandardMaterial color={0xc5b8a4} roughness={0.95} />
+      </mesh>
+
+      {/* East-West Railway Sleepers */}
+      <instancedMesh
+        ref={sleeperInstRef}
+        args={[undefined, undefined, sleeperCount]}
+        receiveShadow
+      >
+        <boxGeometry args={[0.28, 0.06, 1.4]} />
+        <meshStandardMaterial color={PALETTE.railSleeper} roughness={0.9} />
+      </instancedMesh>
+
+      {/* Four continuous East-West steel rails */}
+      {[-34.58, -33.82, -32.18, -31.42].map((rz) => (
+        <mesh key={rz} position={[-5.0, 0.12, rz]} castShadow>
+          <boxGeometry args={[67, 0.08, 0.09]} />
+          <meshStandardMaterial color={PALETTE.railSteel} roughness={0.5} metalness={0.45} />
+        </mesh>
+      ))}
+
+      {/* West & East Grassy Railway Tunnel Portals */}
+      {[-38.2, 28.0].map((tx) => (
+        <group key={tx} position={[tx, 0, -33.0]}>
+          <InkBox args={[5.8, 3.0, 6.8]} position={[0, 1.5, 0]} color={PALETTE.grassPark} />
+          <InkCylinder
+            args={[3.4, 3.4, 5.8, 16]}
+            position={[0, 2.85, 0]}
+            rotation={[0, 0, Math.PI / 2]}
+            color={PALETTE.grass}
+          />
+          <mesh position={[tx < 0 ? 2.92 : -2.92, 1.25, 0]}>
+            <boxGeometry args={[0.16, 2.1, 4.5]} />
+            <meshStandardMaterial color={0x1b1d22} roughness={0.95} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* CMRL BLUE LINE SWEPT CURVED METRO VIADUCT */}
+      <group>
+        <mesh geometry={metroAssets.blue.deck} castShadow receiveShadow>
+          <meshStandardMaterial color={0xd9d4c9} roughness={0.82} />
+        </mesh>
+        <mesh geometry={metroAssets.blue.parapetL} castShadow>
+          <meshStandardMaterial color={0x2e78c8} roughness={0.72} />
+        </mesh>
+        <mesh geometry={metroAssets.blue.parapetR} castShadow>
+          <meshStandardMaterial color={0x2e78c8} roughness={0.72} />
+        </mesh>
+        <mesh geometry={metroAssets.blue.railL}>
+          <meshStandardMaterial color={0x3a4048} roughness={0.6} />
+        </mesh>
+        <mesh geometry={metroAssets.blue.railR}>
+          <meshStandardMaterial color={0x3a4048} roughness={0.6} />
+        </mesh>
+        {metroAssets.blue.piers.map((p, idx) => (
+          <group key={idx} position={[p.x, 0, p.z]} rotation={[0, p.yaw, 0]}>
+            <InkCylinder
+              args={[0.26, 0.32, p.y - 0.16, 18]}
+              position={[0, (p.y - 0.16) * 0.5, 0]}
+              color={0xc9c3b8}
+            />
+            <InkBox args={[1.65, 0.24, 0.56]} position={[0, p.y - 0.22, 0]} color={0xd6d0c4} />
+          </group>
+        ))}
+        {/* Elevated Station Canopies on Blue Line */}
+        {METRO_SPLINES.blue.stationsU.map((su) => {
+          const pt = metroAssets.blue.curve.getPointAt(su);
+          const tan = metroAssets.blue.curve.getTangentAt(su).setY(0).normalize();
+          const yaw = Math.atan2(tan.x, tan.z);
+          return (
+            <group key={su} position={[pt.x, pt.y + 0.85, pt.z]} rotation={[0, yaw, 0]}>
+              <InkBox args={[2.55, 0.14, 4.8]} position={[0, 0.52, 0]} color={0x2e78c8} />
+              <InkBox args={[2.35, 0.08, 4.4]} position={[0, 0.62, 0]} color={0xeaf2f8} />
+            </group>
+          );
+        })}
+      </group>
+
+      {/* CMRL GREEN LINE SWEPT CURVED METRO VIADUCT */}
+      <group>
+        <mesh geometry={metroAssets.green.deck} castShadow receiveShadow>
+          <meshStandardMaterial color={0xd9d4c9} roughness={0.82} />
+        </mesh>
+        <mesh geometry={metroAssets.green.parapetL} castShadow>
+          <meshStandardMaterial color={0x349464} roughness={0.72} />
+        </mesh>
+        <mesh geometry={metroAssets.green.parapetR} castShadow>
+          <meshStandardMaterial color={0x349464} roughness={0.72} />
+        </mesh>
+        <mesh geometry={metroAssets.green.railL}>
+          <meshStandardMaterial color={0x3a4048} roughness={0.6} />
+        </mesh>
+        <mesh geometry={metroAssets.green.railR}>
+          <meshStandardMaterial color={0x3a4048} roughness={0.6} />
+        </mesh>
+        {metroAssets.green.piers.map((p, idx) => (
+          <group key={idx} position={[p.x, 0, p.z]} rotation={[0, p.yaw, 0]}>
+            <InkCylinder
+              args={[0.26, 0.32, p.y - 0.16, 18]}
+              position={[0, (p.y - 0.16) * 0.5, 0]}
+              color={0xc9c3b8}
+            />
+            <InkBox args={[1.65, 0.24, 0.56]} position={[0, p.y - 0.22, 0]} color={0xd6d0c4} />
+          </group>
+        ))}
+        {/* Elevated Station Canopy on Green Line */}
+        {METRO_SPLINES.green.stationsU.map((su) => {
+          const pt = metroAssets.green.curve.getPointAt(su);
+          const tan = metroAssets.green.curve.getTangentAt(su).setY(0).normalize();
+          const yaw = Math.atan2(tan.x, tan.z);
+          return (
+            <group key={su} position={[pt.x, pt.y + 0.85, pt.z]} rotation={[0, yaw, 0]}>
+              <InkBox args={[2.55, 0.14, 4.8]} position={[0, 0.52, 0]} color={0x349464} />
+              <InkBox args={[2.35, 0.08, 4.4]} position={[0, 0.62, 0]} color={0xeaf5ef} />
+            </group>
+          );
+        })}
+      </group>
+
+      {/* Drifting Low-Poly Cloud Clusters (inside globe) */}
+      {CLOUDS.map((c, idx) => (
+        <group
+          key={c.id}
+          ref={(el) => {
+            cloudRefs.current[idx] = el;
+          }}
+          position={[c.baseX, c.y, c.z]}
+          scale={c.scale}
+        >
+          <mesh position={[0, 0, 0]} material={CLOUD_MAT}>
+            <dodecahedronGeometry args={[1.8, 1]} />
+          </mesh>
+          <mesh position={[1.5, -0.2, 0.3]} material={CLOUD_MAT}>
+            <dodecahedronGeometry args={[1.35, 1]} />
+          </mesh>
+          <mesh position={[-1.4, -0.3, -0.2]} material={CLOUD_MAT}>
+            <dodecahedronGeometry args={[1.25, 1]} />
+          </mesh>
+          <mesh position={[0.4, 0.55, -0.15]} material={CLOUD_MAT}>
+            <dodecahedronGeometry args={[1.15, 1]} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Floating Geometric Marker Diamond off South-East Coast */}
+      <group ref={floaterRef} position={[44, 4.2, 24]}>
+        <InkCone args={[1.1, 1.8, 5]} position={[0, -0.9, 0]} rotation={[Math.PI, 0, 0]} color={0x8c7258} />
+        <InkCone args={[1.1, 0.9, 5]} position={[0, 0.45, 0]} color={0xd4b690} />
+      </group>
+    </group>
+  );
+}
